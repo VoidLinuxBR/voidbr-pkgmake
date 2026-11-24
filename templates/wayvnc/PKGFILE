@@ -1,0 +1,103 @@
+# Maintainer: Vilmar Catafesta <vcatafesta@gmail.com>
+
+pkgname=wayvnc
+pkgver=0.10.2
+pkgrel=1
+pkgdesc='VNC server for wlroots based Wayland compositors'
+arch=(x86_64 aarch64)
+url="https://github.com/any1/$pkgname"
+license=(ISC)
+
+# wayvnc 0.10.x exige aml >= 1.0 e neatvnc >= 1.0, mas o Void so tem
+# aml 0.3.0 e neatvnc 0.9.5 (com os mesmos nomes de header/.pc). Para nao
+# conflitar com esses pacotes, aml e neatvnc entram como subprojetos meson
+# estaticos, embutidos no binario; o pacote instala so wayvnc/wayvncctl.
+_neatvnc_ver=1.0.4
+_aml_ver=1.0.0
+
+depends=(
+	gmp
+	gnutls
+	jansson
+	libdrm
+	libgbm
+	libjpeg-turbo
+	libxkbcommon
+	nettle
+	pixman
+	wayland
+	zlib
+)
+makedepends=(
+	pkg-config
+	meson
+	ninja
+	scdoc
+	wayland-devel
+	gmp-devel
+	gnutls-devel
+	jansson-devel
+	libdrm-devel
+	libgbm-devel
+	libjpeg-turbo-devel
+	libxkbcommon-devel
+	nettle-devel
+	pixman-devel
+	zlib-devel
+)
+source=(
+	"$pkgname-$pkgver.tar.gz::https://github.com/any1/wayvnc/archive/v$pkgver.tar.gz"
+	"neatvnc-$_neatvnc_ver.tar.gz::https://github.com/any1/neatvnc/archive/v$_neatvnc_ver.tar.gz"
+	"aml-$_aml_ver.tar.gz::https://github.com/any1/aml/archive/v$_aml_ver.tar.gz"
+)
+sha256sums=(
+	'a85c6556a249b631551213f1e0fc20861458aea381996fd30a11fea431a465f9'
+	'c40d74bb788a60519e6c926f04515502de7859abcfd74f2a18f97bd02f4dc231'
+	'b2b8f743213af39f40e8bc611147d69e2ea9e010b9b19cb65246582338f28d96'
+)
+
+prepare() {
+	mkdir -p "$pkgname-$pkgver/subprojects"
+	ln -sfn "../../neatvnc-$_neatvnc_ver" "$pkgname-$pkgver/subprojects/neatvnc"
+	ln -sfn "../../aml-$_aml_ver" "$pkgname-$pkgver/subprojects/aml"
+}
+
+build() {
+	# pam/h264 desligados de proposito: o wayvnc do Void tambem nao usa
+	# PAM, e assim o pacote nao muda conforme o que estiver instalado na
+	# maquina de build.
+	meson setup build "$pkgname-$pkgver" \
+		--prefix=/usr \
+		--buildtype=release \
+		--default-library=static \
+		-Dpam=disabled \
+		-Dtests=false \
+		-Dneatvnc:tests=false \
+		-Dneatvnc:examples=false \
+		-Dneatvnc:benchmarks=false \
+		-Dneatvnc:h264=disabled
+	meson compile -C build
+}
+
+package() {
+	# --skip-subprojects: nao instala libneatvnc.a/libaml.a nem os headers,
+	# que conflitariam com neatvnc-devel/aml-devel do Void.
+	meson install -C build --destdir "$pkgdir" --skip-subprojects
+	install -Dm644 "$pkgname-$pkgver/COPYING" "$pkgdir/usr/share/licenses/$pkgname/COPYING"
+}
+
+pre_install() {
+	log "Iniciando instalação"
+}
+
+post_install() {
+	log "Finalizando instalação"
+}
+
+pre_upgrade() {
+	log "Iniciando upgrade"
+}
+
+post_upgrade() {
+	log "Finalizando upgrade"
+}
