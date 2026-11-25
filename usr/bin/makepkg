@@ -4,7 +4,7 @@
 #
 #  pkgmake — makepkg-like tool for Void XBPS
 #  Created: dom 21 dez 2025 11:47:51 -04
-#  Updated: sáb 14 nov 2026 14:59:30 -04
+#  Updated: qua 25 nov 2026 08:37:33 -04
 #
 #  Copyright (c) 2019-2026, Vilmar Catafesta <vcatafesta@gmail.com>
 #  Assembled By Vilmar Catafesta for the ChiliLinux project.
@@ -45,7 +45,7 @@ set -o pipefail
 
 #system
 declare APP="${0##*/}"
-declare _VERSION_="1.11.14-20261114"
+declare _VERSION_="1.12.0-20261125"
 declare APPDESC="$APP - Wraper for xbps-create"
 declare distro="$(uname -n)"
 declare DEPENDENCIES=(tput)
@@ -98,6 +98,8 @@ REINDEX_ALL=false
 PRINTCONFIG=0
 IS_INSTALL_CREATED=false
 IS_REMOVE_CREATED=false
+SPLIT=0
+PKGNAMES=()
 
 # Sites globais (compatibilidade xbps-src)
 DEBIAN_SITE="https://deb.debian.org/debian"
@@ -1602,6 +1604,56 @@ pkg_has_fn() {
 	grep -qx "$1" <<<"$PKG_FUNCS"
 }
 
+################################################################################################################
+# Pacotes divididos (estilo makepkg do Arch): pkgname=(a b) + package_a()/package_b()
+# Hooks: o comum (post_install) vale para todos; o do pacote (post_install_a) só para ele.
+# Quando existem os dois, o comum roda primeiro.
+################################################################################################################
+hook_existe() {
+	pkg_has_fn "$1" && return 0
+	((SPLIT)) && pkg_has_fn "${1}_${pkgname}"
+}
+
+# imprime a função do hook $1 para o INSTALL/REMOVE do pacote atual ($pkgname)
+hook_emitir() {
+	local h="$1"
+	local proprio="${h}_${pkgname}"
+
+	if ! ((SPLIT)) || ! pkg_has_fn "$proprio"; then
+		pkg_has_fn "$h" && declare -f "$h" | sed -E 's/^[[:space:]]*function[[:space:]]+//'
+		return 0
+	fi
+
+	local chamadas=""
+	if pkg_has_fn "$h"; then
+		declare -f "$h" | sed -E '1s/^.* \(\)/_comum_'"$h"' ()/'
+		chamadas+="  _comum_${h} \"\$@\"\n"
+	fi
+	declare -f "$proprio" | sed -E '1s/^.* \(\)/_pacote_'"$h"' ()/'
+	chamadas+="  _pacote_${h} \"\$@\"\n"
+	printf '%s() {\n%b}\n' "$h" "$chamadas"
+}
+
+# variáveis que cada package_<nome>() pode redefinir; voltam ao valor comum antes do próximo
+SPLIT_VARS=(pkgdesc depends provides replaces conflicts backup license optdepends shlib_provides)
+declare -A SPLIT_SAVED=()
+
+split_salvar() {
+	local v
+	for v in "${SPLIT_VARS[@]}"; do
+		SPLIT_SAVED[$v]="$(declare -p "$v" 2>/dev/null || true)"
+	done
+}
+
+split_restaurar() {
+	local v
+	for v in "${SPLIT_VARS[@]}"; do
+		unset "$v"
+		[[ -n "${SPLIT_SAVED[$v]}" ]] && eval "${SPLIT_SAVED[$v]/declare /declare -g }"
+	done
+	return 0
+}
+
 lint() {
 	msg "Lint"
 
@@ -2440,9 +2492,9 @@ sh_create_REMOVE() {
       echo 'user_home=$(getent passwd "$user" | cut -d: -f6)'
       echo
 			# ⚠️ aqui é o ponto-chave: a função é EXPANDIDA AGORA
-			pkg_has_fn pre_remove && declare -f pre_remove | sed -E 's/^[[:space:]]*function[[:space:]]+//'
+			hook_emitir pre_remove
 			echo
-			pkg_has_fn post_remove && declare -f post_remove | sed -E 's/^[[:space:]]*function[[:space:]]+//'
+			hook_emitir post_remove
 			echo
 
 			echo 'ACTION="$1"'
@@ -2457,14 +2509,14 @@ sh_create_REMOVE() {
 
 			echo 'case "$ACTION" in'
 			echo 'pre)'
-			if pkg_has_fn pre_remove; then
+			if hook_existe pre_remove; then
 				echo '  pre_remove'
 			else
 				echo '  :'
 			fi
 			echo '  ;;'
 			echo 'post)'
-			if pkg_has_fn post_remove; then
+			if hook_existe post_remove; then
 				echo '  post_remove'
 			else
 				echo '  :'
@@ -2538,13 +2590,13 @@ sh_create_INSTALL() {
 
 			# ⚠️ aqui é o ponto-chave: a função é EXPANDIDA AGORA
 			# expande apenas se existir
-			pkg_has_fn pre_install && declare -f pre_install | sed -E 's/^[[:space:]]*function[[:space:]]+//'
+			hook_emitir pre_install
 			echo
-			pkg_has_fn post_install && declare -f post_install | sed -E 's/^[[:space:]]*function[[:space:]]+//'
+			hook_emitir post_install
 			echo
-			pkg_has_fn pre_upgrade && declare -f pre_upgrade | sed -E 's/^[[:space:]]*function[[:space:]]+//'
+			hook_emitir pre_upgrade
 			echo
-			pkg_has_fn post_upgrade && declare -f post_upgrade | sed -E 's/^[[:space:]]*function[[:space:]]+//'
+			hook_emitir post_upgrade
 			echo
 			echo 'ACTION="$1"'
 			echo 'action="$1"'
@@ -2559,13 +2611,13 @@ sh_create_INSTALL() {
 			echo 'case "$ACTION" in'
 			echo 'pre)'
 			echo '  if [ "$UPDATE" = "yes" ]; then'
-			if pkg_has_fn pre_upgrade; then
+			if hook_existe pre_upgrade; then
 				echo '    pre_upgrade'
 			else
 				echo '    :'
 			fi
 			echo '  else'
-			if pkg_has_fn pre_install; then
+			if hook_existe pre_install; then
 				echo '    pre_install'
 			else
 				echo '    :'
@@ -2574,13 +2626,13 @@ sh_create_INSTALL() {
 			echo '  ;;'
 			echo 'post)'
 			echo '  if [ "$UPDATE" = "yes" ]; then'
-			if pkg_has_fn post_upgrade; then
+			if hook_existe post_upgrade; then
 				echo '    post_upgrade'
 			else
 				echo '    :'
 			fi
 			echo '  else'
-			if pkg_has_fn post_install; then
+			if hook_existe post_install; then
 				echo '    post_install'
 			else
 				echo '    :'
@@ -2616,6 +2668,120 @@ run_pkgver_fn() {
 		msg "pkgver: ${yellow}${pkgver:-(vazio)}${cyan} -> ${yellow}${newver}${rst}"
 	fi
 	pkgver="$newver"
+}
+
+################################################################################################################
+# empacotar_pacote <função>
+#   INSTALL/REMOVE, package()/package_<nome>(), xbps-create, assinatura e índice de UM pacote ($pkgname)
+################################################################################################################
+empacotar_pacote() {
+	local fn="${1:-package}"
+
+	PKGOUT="${pkgname}-${pkgver}_${pkgrel}.${ARCH}.xbps"
+
+	# -------------------------------------------------
+	# Pre/Post install
+	# Pre/Post upgrade
+	# Pre/Post upgrade
+	# -------------------------------------------------
+	if ! $IS_INSTALL_CREATED; then
+		sh_create_INSTALL
+	fi
+
+	if ! $IS_REMOVE_CREATED; then
+		sh_create_REMOVE
+	fi
+
+	# -------------------------------------------------
+	# Package / Install
+	# -------------------------------------------------
+	if [[ "${build_style:-}" == "venom" ]]; then
+		msg "Package step skipped (build_style=venom)"
+	elif ((HAS_PACKAGE)); then
+		run_void_hook void_pre_install
+		msg "Package ${pkgname}"
+		cd "$srcdir" || die "falha ao entrar em srcdir"
+		if ! "$fn"; then
+			die "Package falhou, abortando empacotamento"
+		fi
+	elif ((HAS_BUILD_STYLE)); then
+		msg "Package (fakeroot)"
+		command -v fakeroot >/dev/null 2>&1 || die "fakeroot não encontrado"
+		run_void_hook void_pre_install
+		cd "$wrksrc" || die "falha ao entrar em wrksrc"
+		if [[ "${build_style:-}" == "gnu-makefile" ]]; then
+			# shellcheck disable=SC2086
+			fakeroot make install DESTDIR="$DESTDIR" PREFIX=/usr prefix=/usr ${make_install_args:-} ||
+				die "Package falhou, abortando empacotamento"
+		else
+			# shellcheck disable=SC2086
+			fakeroot make install DESTDIR="$DESTDIR" docdir=/usr/share/doc ${make_install_args:-} ||
+				die "Package falhou, abortando empacotamento"
+		fi
+	else
+		die "nenhuma etapa de install encontrada"
+	fi
+	run_void_hook void_post_install
+	# depends/backup... definidos dentro do package_<nome>() recebem o mesmo tratamento do topo
+	if ((SPLIT)); then
+		normalize_deps
+		normalize_dep_patterns
+	fi
+
+	# -------------------------------------------------
+	# Grava arquivos para backup
+	# -------------------------------------------------
+	resolve_conffiles
+
+	deps_list="${depends[*]}"
+	provides_list="${provides[*]}"
+	replaces_list="${replaces[*]}"
+	conflicts_list="${conflicts[*]}"
+	license_list="${license[*]}"
+
+	INSTALL_OPTS=()
+	[[ -f "$WORKDIR/INSTALL" ]] && INSTALL_OPTS+=(-S "$WORKDIR/INSTALL")
+
+	# shlib-provides: SONAMEs das bibliotecas do pacote (como o xbps-src faz).
+	# Sem isso, pacotes do Void que dependem dessas bibliotecas (ex.: terminology
+	# pedindo libecore.so.1) ficam "broken, unresolvable shlib" ao trocar a lib
+	# do Void por esta. O PKGFILE pode definir shlib_provides=() manualmente.
+	if declare -p shlib_provides &>/dev/null; then
+		shlib_provides_list="${shlib_provides[*]}"
+	else
+		shlib_provides_list="$(gen_shlib_provides "$pkgdir")"
+	fi
+	[[ -n "$shlib_provides_list" ]] && msg "shlib-provides: ${shlib_provides_list}"
+
+	msg "Create XBPS $PKGOUT"
+	cmd_run xbps-create \
+		--architecture "$ARCH" \
+		--pkgver "${pkgname}-${pkgver}_${pkgrel}" \
+		--desc "$pkgdesc" \
+		--maintainer "$PACKAGER" \
+		--license "$license_list" \
+		--dependencies "$deps_list" \
+		--provides "$provides_list" \
+		--replaces "$replaces_list" \
+		--conflicts "$conflicts_list" \
+		--shlib-provides "$shlib_provides_list" \
+		--config-files "$conf_files_arg" \
+		"$pkgdir"
+
+	# mover pacote para o repo local
+	mv -f "$PKGOUT" "$PKGDEST/"
+
+	# -------------------------------------------------
+	# Sign package (mantido como você pediu)
+	# -------------------------------------------------
+	if ((SIGNPKG)); then
+		sign_only "${PKGOUT}"
+	fi
+
+	# -------------------------------------------------
+	# Reindex repo
+	# -------------------------------------------------
+	create_repodata
 }
 
 run_all() {
@@ -2693,130 +2859,52 @@ run_all() {
 		[[ "$DESTDIR" != "/" ]] || die "DESTDIR inválido"
 	fi
 
-	# -------------------------------------------------
-	# Pre/Post install
-	# Pre/Post upgrade
-	# Pre/Post upgrade
-	# -------------------------------------------------
-	if ! $IS_INSTALL_CREATED; then
-		sh_create_INSTALL
-	fi
-
-	if ! $IS_REMOVE_CREATED; then
-		sh_create_REMOVE
-	fi
-
-	# -------------------------------------------------
-	# Package / Install
-	# -------------------------------------------------
-	if [[ "${build_style:-}" == "venom" ]]; then
-		msg "Package step skipped (build_style=venom)"
-	elif ((HAS_PACKAGE)); then
-		run_void_hook void_pre_install
-		msg "Package ${pkgname}"
-		cd "$srcdir" || die "falha ao entrar em srcdir"
-		if ! package; then
-			die "Package falhou, abortando empacotamento"
-		fi
-	elif ((HAS_BUILD_STYLE)); then
-		msg "Package (fakeroot)"
-		command -v fakeroot >/dev/null 2>&1 || die "fakeroot não encontrado"
-		run_void_hook void_pre_install
-		cd "$wrksrc" || die "falha ao entrar em wrksrc"
-		if [[ "${build_style:-}" == "gnu-makefile" ]]; then
-			# shellcheck disable=SC2086
-			fakeroot make install DESTDIR="$DESTDIR" PREFIX=/usr prefix=/usr ${make_install_args:-} ||
-				die "Package falhou, abortando empacotamento"
-		else
-			# shellcheck disable=SC2086
-			fakeroot make install DESTDIR="$DESTDIR" docdir=/usr/share/doc ${make_install_args:-} ||
-				die "Package falhou, abortando empacotamento"
-		fi
+	if ((SPLIT)); then
+		local _n
+		split_salvar
+		for _n in "${PKGNAMES[@]}"; do
+			split_restaurar
+			pkgname="$_n"
+			PKGDIR="$WORKDIR/pkg-$_n"
+			export pkgdir="$PKGDIR"
+			export DESTDIR="$PKGDIR"
+			rm -rf "$PKGDIR"
+			mkdir -p "$PKGDIR"
+			IS_INSTALL_CREATED=false
+			IS_REMOVE_CREATED=false
+			empacotar_pacote "package_${_n}"
+		done
 	else
-		die "nenhuma etapa de install encontrada"
+		empacotar_pacote package
 	fi
-	run_void_hook void_post_install
-
-	# -------------------------------------------------
-	# Grava arquivos para backup
-	# -------------------------------------------------
-	resolve_conffiles
-
-	deps_list="${depends[*]}"
-	provides_list="${provides[*]}"
-	replaces_list="${replaces[*]}"
-	conflicts_list="${conflicts[*]}"
-	license_list="${license[*]}"
-
-	INSTALL_OPTS=()
-	[[ -f "$WORKDIR/INSTALL" ]] && INSTALL_OPTS+=(-S "$WORKDIR/INSTALL")
-
-	# shlib-provides: SONAMEs das bibliotecas do pacote (como o xbps-src faz).
-	# Sem isso, pacotes do Void que dependem dessas bibliotecas (ex.: terminology
-	# pedindo libecore.so.1) ficam "broken, unresolvable shlib" ao trocar a lib
-	# do Void por esta. O PKGFILE pode definir shlib_provides=() manualmente.
-	if declare -p shlib_provides &>/dev/null; then
-		shlib_provides_list="${shlib_provides[*]}"
-	else
-		shlib_provides_list="$(gen_shlib_provides "$pkgdir")"
-	fi
-	[[ -n "$shlib_provides_list" ]] && msg "shlib-provides: ${shlib_provides_list}"
-
-	msg "Create XBPS $PKGOUT"
-	cmd_run xbps-create \
-		--architecture "$ARCH" \
-		--pkgver "${pkgname}-${pkgver}_${pkgrel}" \
-		--desc "$pkgdesc" \
-		--maintainer "$PACKAGER" \
-		--license "$license_list" \
-		--dependencies "$deps_list" \
-		--provides "$provides_list" \
-		--replaces "$replaces_list" \
-		--conflicts "$conflicts_list" \
-		--shlib-provides "$shlib_provides_list" \
-		--config-files "$conf_files_arg" \
-		"$pkgdir"
-
-	# mover pacote para o repo local
-	mv -f "$PKGOUT" "$PKGDEST/"
-
-	# -------------------------------------------------
-	# Sign package (mantido como você pediu)
-	# -------------------------------------------------
-	if ((SIGNPKG)); then
-		sign_only "${PKGOUT}"
-	fi
-
-	# -------------------------------------------------
-	# Reindex repo
-	# -------------------------------------------------
-	create_repodata
 
 	# -------------------------------------------------
 	# Install opcional
 	# -------------------------------------------------
-	if ((INSTALLPKG)); then
-		msg "Install package"
-		if ((FORCEPKG)); then
-			sudo xbps-install -R "$PKGDEST" -S -f "$pkgname"
+	for pkgname in "${PKGNAMES[@]}"; do
+		if ((INSTALLPKG)); then
+			msg "Install package"
+			if ((FORCEPKG)); then
+				sudo xbps-install -R "$PKGDEST" -S -f "$pkgname"
+			else
+				sudo xbps-install -R "$PKGDEST" -S "$pkgname"
+			fi
 		else
-			sudo xbps-install -R "$PKGDEST" -S "$pkgname"
-		fi
-	else
-		local built_pkgver="${pkgname}-${pkgver}_${pkgrel}"
-		local inst_pkgver
-		inst_pkgver="$(xbps-query -p pkgver "$pkgname" 2>/dev/null)"
+			local built_pkgver="${pkgname}-${pkgver}_${pkgrel}"
+			local inst_pkgver
+			inst_pkgver="$(xbps-query -p pkgver "$pkgname" 2>/dev/null)"
 
-		if [[ "$inst_pkgver" == "$built_pkgver" ]]; then
-			# mesma versão instalada: xbps-install acusaria "already installed"
-			msg "${yellow}$built_pkgver${cyan} já está instalado (mesma versão)"
-			msg "Reinstall with: ${yellow}sudo /usr/bin/xbps-install -R ${PKGMAKE_HOST_PKGDEST:-$PKGDEST} -S -f $pkgname${rst}"
-		else
-			cmd_run sudo xbps-install --dry-run -R "$PKGDEST" -S "$pkgname"
-			msg "Install with #1: ${yellow}sudo /usr/bin/xbps-install -R ${PKGMAKE_HOST_PKGDEST:-$PKGDEST} $pkgname${rst}"
-			msg "Install with #2: ${yellow}vinstall -R ${PKGMAKE_HOST_PKGDEST:-$PKGDEST} $pkgname${rst}"
+			if [[ "$inst_pkgver" == "$built_pkgver" ]]; then
+				# mesma versão instalada: xbps-install acusaria "already installed"
+				msg "${yellow}$built_pkgver${cyan} já está instalado (mesma versão)"
+				msg "Reinstall with: ${yellow}sudo /usr/bin/xbps-install -R ${PKGMAKE_HOST_PKGDEST:-$PKGDEST} -S -f $pkgname${rst}"
+			else
+				cmd_run sudo xbps-install --dry-run -R "$PKGDEST" -S "$pkgname"
+				msg "Install with #1: ${yellow}sudo /usr/bin/xbps-install -R ${PKGMAKE_HOST_PKGDEST:-$PKGDEST} $pkgname${rst}"
+				msg "Install with #2: ${yellow}vinstall -R ${PKGMAKE_HOST_PKGDEST:-$PKGDEST} $pkgname${rst}"
+			fi
 		fi
-	fi
+	done
 }
 
 ################################################################################################################
@@ -3193,6 +3281,14 @@ resolve_fns() {
 	pkg_has_fn package && HAS_PACKAGE=1
 	pkg_has_fn do_install && HAS_PACKAGE=1
 
+	if ((SPLIT)); then
+		local _n
+		for _n in "${PKGNAMES[@]}"; do
+			pkg_has_fn "package_${_n}" || die "pacote dividido: falta a função package_${_n}()"
+		done
+		HAS_PACKAGE=1
+	fi
+
 	# template do Void com build_style (ex.: gnu-configure) sem funções próprias
 	case "${build_style:-}" in
 	"" | local | manual-install | venom) ;;
@@ -3319,6 +3415,16 @@ resolve_reindex() {
 sanitize_pkgfile_vars() {
 	# ---- nome do pacote ----
 	: "${pkgname:?pkgname não definido no PKGFILE}"
+	# ---- pacote dividido: pkgname=(a b) ----
+	PKGNAMES=("${pkgname[@]}")
+	SPLIT=0
+	if ((${#PKGNAMES[@]} > 1)); then
+		SPLIT=1
+		[[ "${build_style:-}" == "venom" ]] && die "pacote dividido não suporta build_style=venom"
+		unset pkgname
+		pkgname="${PKGNAMES[0]}"
+		msg "Pacote dividido: ${PKGNAMES[*]}"
+	fi
 	pkgbase="${pkgbase:-$pkgname}"
 	name="${name:-$pkgname}"
 
