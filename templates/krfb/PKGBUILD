@@ -70,8 +70,6 @@ prepare() {
 build() {
 	cmake -B build -S "${pkgname}-${pkgver}" \
 		-D CMAKE_INSTALL_PREFIX=/usr \
-		-D KDE_INSTALL_LIBDIR=lib \
-		-D KDE_INSTALL_USE_QT_SYS_PATHS=ON \
 		-D CMAKE_BUILD_TYPE=None \
 		-D BUILD_TESTING=OFF
 	cmake --build build

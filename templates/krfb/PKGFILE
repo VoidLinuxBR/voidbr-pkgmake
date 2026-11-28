@@ -98,15 +98,9 @@ prepare() {
 
 build() {
 	cd "${srcdir}/${pkgname}-${pkgver}"
-	# No Void o CMake/ECM escolhe lib64 por conta propria para os plugins se
-	# o KDE_INSTALL_* nao for dado: os plugins iam para /usr/lib64/qt6/plugins,
-	# e instalar o pacote trocava o link /usr/lib64 -> lib por uma pasta,
-	# quebrando o libproxy (RUNPATH /usr/lib64/libproxy) e o ldd.
 	cmake -B build \
 		-D CMAKE_INSTALL_PREFIX=/usr \
 		-D CMAKE_INSTALL_LIBDIR=lib \
-		-D KDE_INSTALL_LIBDIR=lib \
-		-D KDE_INSTALL_USE_QT_SYS_PATHS=ON \
 		-D CMAKE_BUILD_TYPE=Release \
 		-D BUILD_TESTING=OFF
 	cmake --build build
@@ -114,9 +108,21 @@ build() {
 
 package() {
 	cd "${srcdir}/${pkgname}-${pkgver}"
-	DESTDIR="${pkgdir}" cmake --install build
 
-	# garantia: nada pode ir para /usr/lib64 (no Void e um link para lib)
+	# Os plugins do krfb vao para o KDE_INSTALL_PLUGINDIR, que o ECM calcula
+	# sozinho e, no Void, da lib64/qt6/plugins. Como o xbps-src faz (hooks
+	# pre-install e post-install 00-libdir): durante a instalacao, usr/lib64
+	# e um link para lib dentro do pacote, entao tudo cai em usr/lib; depois o
+	# link sai do pacote. Sem isso o pacote trazia uma pasta /usr/lib64, que
+	# no Void troca o link /usr/lib64 -> lib e quebra o sistema (libproxy, ldd).
+	# (sobra de uma geracao anterior que falhou: a pasta usr/lib64 velha)
+	rm -rf "${pkgdir:?}/usr/lib64"
+	install -d "${pkgdir}/usr/lib"
+	ln -sfn lib "${pkgdir}/usr/lib64"
+	DESTDIR="${pkgdir}" cmake --install build
+	rm -f "${pkgdir}/usr/lib64"
+
+	# garantia: nada pode ir para /usr/lib64
 	if [ -e "${pkgdir}/usr/lib64" ]; then
 		echo "erro: o pacote tem arquivos em /usr/lib64:" >&2
 		find "${pkgdir}/usr/lib64" >&2
