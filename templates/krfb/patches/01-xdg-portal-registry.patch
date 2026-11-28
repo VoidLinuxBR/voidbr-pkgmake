@@ -1,9 +1,9 @@
 diff --git a/dbus/xdp_portal_bus.h b/dbus/xdp_portal_bus.h
 new file mode 100644
-index 0000000..23f61ae
+index 0000000..a92cc3c
 --- /dev/null
 +++ b/dbus/xdp_portal_bus.h
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,75 @@
 +/*
 +    VoidBR patch: conexao D-Bus propria do krfb com o portal (xdg-desktop-portal)
 +
@@ -30,6 +30,8 @@ index 0000000..23f61ae
 +
 +#include <QDBusConnection>
 +#include <QDBusMessage>
++#include <QDBusObjectPath>
++#include <QObject>
 +#include <QDebug>
 +#include <QVariantMap>
 +
@@ -54,6 +56,29 @@ index 0000000..23f61ae
 +    }
 +    return bus;
 +}
++
++// Caminho do objeto Request que o portal vai criar para um pedido feito com
++// handle_token = token, nesta conexao. A resposta (sinal Response) tem de ser
++// assinada ANTES do pedido: no CreateSession, que nao mostra nada na tela, o
++// portal pode responder antes de o krfb assinar o caminho devolvido, e ai a
++// resposta se perde e o krfb para no meio (sem tela e sem porta VNC).
++inline QString krfbPortalRequestPath(const QString &token)
++{
++    QString remetente = krfbPortalBus().baseService(); // ":1.141"
++    remetente.remove(0, 1).replace(QLatin1Char('.'), QLatin1Char('_'));
++    return QStringLiteral("/org/freedesktop/portal/desktop/request/") + remetente + QLatin1Char('/') + token;
++}
++
++// Portais antigos (antes do handle_token) devolvem outro caminho: nesse caso
++// troca a assinatura feita antes do pedido pela do caminho devolvido.
++inline void krfbPortalFollowRequest(const QString &esperado, const QDBusObjectPath &devolvido, QObject *receptor, const char *slot)
++{
++    if (devolvido.path() == esperado) {
++        return;
++    }
++    krfbPortalBus().disconnect(QString(), esperado, QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"), receptor, slot);
++    krfbPortalBus().connect(QString(), devolvido.path(), QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"), receptor, slot);
++}
 diff --git a/events/xdp/xdpevents.cpp b/events/xdp/xdpevents.cpp
 index 2788214..4c37240 100644
 --- a/events/xdp/xdpevents.cpp
@@ -76,7 +101,7 @@ index 2788214..4c37240 100644
  
  void XdpEventHandler::handleKeyboard(bool down, rfbKeySym keySym)
 diff --git a/framebuffers/pipewire/pw_framebuffer.cpp b/framebuffers/pipewire/pw_framebuffer.cpp
-index a50aee5..7550d99 100644
+index a50aee5..7c79d55 100644
 --- a/framebuffers/pipewire/pw_framebuffer.cpp
 +++ b/framebuffers/pipewire/pw_framebuffer.cpp
 @@ -33,6 +33,7 @@
@@ -100,39 +125,108 @@ index a50aee5..7550d99 100644
      auto version = dbusXdpScreenCastService->version();
      if (version < MIN_SUPPORTED_XDP_KDE_SC_VERSION) {
          qCWarning(KRFB_FB_PIPEWIRE) << "Unsupported XDG Portal screencast interface version:" << version;
-@@ -151,7 +152,7 @@ void PWFrameBuffer::Private::initDbus()
+@@ -139,9 +140,14 @@ void PWFrameBuffer::Private::initDbus()
+     }
+ 
+     // create session
++    // VoidBR patch: assina a resposta antes do pedido (ver xdp_portal_bus.h)
++    const QString sessionToken = QStringLiteral("krfb%1").arg(QRandomGenerator::global()->generate());
++    const QString sessionRequest = krfbPortalRequestPath(sessionToken);
++    krfbPortalBus().connect(QString(), sessionRequest, QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"),
++                            this->q, SLOT(handleXdpSessionCreated(uint, QVariantMap)));
+     auto sessionParameters = QVariantMap{
+         {QStringLiteral("session_handle_token"), QStringLiteral("krfb%1").arg(QRandomGenerator::global()->generate())},
+-        {QStringLiteral("handle_token"), QStringLiteral("krfb%1").arg(QRandomGenerator::global()->generate())}};
++        {QStringLiteral("handle_token"), sessionToken}};
+     auto sessionReply = dbusXdpRemoteDesktopService->CreateSession(sessionParameters);
+     sessionReply.waitForFinished();
+     if (!sessionReply.isValid()) {
+@@ -151,12 +157,7 @@ void PWFrameBuffer::Private::initDbus()
      }
  
      qInfo() << "DBus session created: " << sessionReply.value().path();
 -    QDBusConnection::sessionBus().connect(QString(),
-+    krfbPortalBus().connect(QString(),
-                                           sessionReply.value().path(),
-                                           QStringLiteral("org.freedesktop.portal.Request"),
-                                           QStringLiteral("Response"),
-@@ -202,7 +203,7 @@ void PWFrameBuffer::Private::handleSessionCreated(quint32 code, const QVariantMa
+-                                          sessionReply.value().path(),
+-                                          QStringLiteral("org.freedesktop.portal.Request"),
+-                                          QStringLiteral("Response"),
+-                                          this->q,
+-                                          SLOT(handleXdpSessionCreated(uint, QVariantMap)));
++    krfbPortalFollowRequest(sessionRequest, sessionReply.value().path(), this->q, SLOT(handleXdpSessionCreated(uint, QVariantMap)));
+ }
+ 
+ void PWFrameBuffer::handleXdpSessionCreated(quint32 code, const QVariantMap &results)
+@@ -188,6 +189,10 @@ void PWFrameBuffer::Private::handleSessionCreated(quint32 code, const QVariantMa
+         {QStringLiteral("handle_token"), QStringLiteral("krfb%1").arg(QRandomGenerator::global()->generate())},
+         {QStringLiteral("persist_mode"), QVariant::fromValue<uint>(2)}, // Persist permission until explicitly revoked by user
+     };
++    // VoidBR patch: assina a resposta antes do pedido (ver xdp_portal_bus.h)
++    const QString devicesRequest = krfbPortalRequestPath(selectionOptions.value(QStringLiteral("handle_token")).toString());
++    krfbPortalBus().connect(QString(), devicesRequest, QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"),
++                            this->q, SLOT(handleXdpDevicesSelected(uint, QVariantMap)));
+ 
+     KConfigGroup stateConfig = KSharedConfig::openStateConfig()->group(QStringLiteral("XdgPortal"));
+     const QString restoreToken = stateConfig.readEntry(QStringLiteral("RestoreToken"), QString());
+@@ -202,12 +207,7 @@ void PWFrameBuffer::Private::handleSessionCreated(quint32 code, const QVariantMa
          isValid = false;
          return;
      }
 -    QDBusConnection::sessionBus().connect(QString(),
-+    krfbPortalBus().connect(QString(),
-                                           selectorReply.value().path(),
-                                           QStringLiteral("org.freedesktop.portal.Request"),
-                                           QStringLiteral("Response"),
-@@ -242,7 +243,7 @@ void PWFrameBuffer::Private::handleDevicesSelected(quint32 code, const QVariantM
-         isValid = false;
-         return;
-     }
--    QDBusConnection::sessionBus().connect(QString(),
-+    krfbPortalBus().connect(QString(),
-                                           selectorReply.value().path(),
-                                           QStringLiteral("org.freedesktop.portal.Request"),
-                                           QStringLiteral("Response"),
-@@ -276,7 +277,7 @@ void PWFrameBuffer::Private::handleSourcesSelected(quint32 code, const QVariantM
+-                                          selectorReply.value().path(),
+-                                          QStringLiteral("org.freedesktop.portal.Request"),
+-                                          QStringLiteral("Response"),
+-                                          this->q,
+-                                          SLOT(handleXdpDevicesSelected(uint, QVariantMap)));
++    krfbPortalFollowRequest(devicesRequest, selectorReply.value().path(), this->q, SLOT(handleXdpDevicesSelected(uint, QVariantMap)));
+ }
+ 
+ void PWFrameBuffer::handleXdpDevicesSelected(quint32 code, const QVariantMap &results)
+@@ -235,6 +235,10 @@ void PWFrameBuffer::Private::handleDevicesSelected(quint32 code, const QVariantM
+         {QStringLiteral("types"), QVariant::fromValue<uint>(1)}, // only MONITOR is supported
+         {QStringLiteral("multiple"), false},
          {QStringLiteral("handle_token"), QStringLiteral("krfb%1").arg(QRandomGenerator::global()->generate())}};
++    // VoidBR patch: assina a resposta antes do pedido (ver xdp_portal_bus.h)
++    const QString sourcesRequest = krfbPortalRequestPath(selectionOptions.value(QStringLiteral("handle_token")).toString());
++    krfbPortalBus().connect(QString(), sourcesRequest, QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"),
++                            this->q, SLOT(handleXdpSourcesSelected(uint, QVariantMap)));
+     auto selectorReply = dbusXdpScreenCastService->SelectSources(sessionPath, selectionOptions);
+     selectorReply.waitForFinished();
+     if (!selectorReply.isValid()) {
+@@ -242,12 +246,7 @@ void PWFrameBuffer::Private::handleDevicesSelected(quint32 code, const QVariantM
+         isValid = false;
+         return;
+     }
+-    QDBusConnection::sessionBus().connect(QString(),
+-                                          selectorReply.value().path(),
+-                                          QStringLiteral("org.freedesktop.portal.Request"),
+-                                          QStringLiteral("Response"),
+-                                          this->q,
+-                                          SLOT(handleXdpSourcesSelected(uint, QVariantMap)));
++    krfbPortalFollowRequest(sourcesRequest, selectorReply.value().path(), this->q, SLOT(handleXdpSourcesSelected(uint, QVariantMap)));
+ }
+ 
+ void PWFrameBuffer::handleXdpSourcesSelected(quint32 code, const QVariantMap &results)
+@@ -274,14 +273,18 @@ void PWFrameBuffer::Private::handleSourcesSelected(quint32 code, const QVariantM
+     // start session
+     auto startParameters = QVariantMap{
+         {QStringLiteral("handle_token"), QStringLiteral("krfb%1").arg(QRandomGenerator::global()->generate())}};
++    // VoidBR patch: assina a resposta antes do pedido (ver xdp_portal_bus.h)
++    const QString startRequest = krfbPortalRequestPath(startParameters.value(QStringLiteral("handle_token")).toString());
++    krfbPortalBus().connect(QString(), startRequest, QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"),
++                            this->q, SLOT(handleXdpRemoteDesktopStarted(uint, QVariantMap)));
      auto startReply = dbusXdpRemoteDesktopService->Start(sessionPath, QString(), startParameters);
      startReply.waitForFinished();
 -    QDBusConnection::sessionBus().connect(QString(),
-+    krfbPortalBus().connect(QString(),
-                                           startReply.value().path(),
-                                           QStringLiteral("org.freedesktop.portal.Request"),
-                                           QStringLiteral("Response"),
+-                                          startReply.value().path(),
+-                                          QStringLiteral("org.freedesktop.portal.Request"),
+-                                          QStringLiteral("Response"),
+-                                          this->q,
+-                                          SLOT(handleXdpRemoteDesktopStarted(uint, QVariantMap)));
++    if (!startReply.isValid()) {
++        qCWarning(KRFB_FB_PIPEWIRE) << "Couldn't start the remote-desktop session";
++        isValid = false;
++        return;
++    }
++    krfbPortalFollowRequest(startRequest, startReply.value().path(), this->q, SLOT(handleXdpRemoteDesktopStarted(uint, QVariantMap)));
+ }
+ 
+ void PWFrameBuffer::handleXdpRemoteDesktopStarted(quint32 code, const QVariantMap &results)

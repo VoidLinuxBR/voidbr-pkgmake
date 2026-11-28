@@ -14,7 +14,7 @@
 
 pkgname=krfb
 pkgver=26.08.3
-pkgrel=3
+pkgrel=4
 pkgdesc='Desktop Sharing (com o patch do VoidBR para o portal no Wayland)'
 arch=(x86_64)
 url='https://apps.kde.org/krfb/'
