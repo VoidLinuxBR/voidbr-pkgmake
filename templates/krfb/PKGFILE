@@ -21,7 +21,7 @@
 
 pkgname=krfb
 pkgver=26.08.3
-pkgrel=1
+pkgrel=2
 pkgdesc='KDE Desktop Sharing (com o patch do VoidBR para o portal no Wayland)'
 arch=(x86_64 aarch64)
 url='https://apps.kde.org/krfb/'
@@ -98,9 +98,15 @@ prepare() {
 
 build() {
 	cd "${srcdir}/${pkgname}-${pkgver}"
+	# No Void o CMake/ECM escolhe lib64 por conta propria para os plugins se
+	# o KDE_INSTALL_* nao for dado: os plugins iam para /usr/lib64/qt6/plugins,
+	# e instalar o pacote trocava o link /usr/lib64 -> lib por uma pasta,
+	# quebrando o libproxy (RUNPATH /usr/lib64/libproxy) e o ldd.
 	cmake -B build \
 		-D CMAKE_INSTALL_PREFIX=/usr \
 		-D CMAKE_INSTALL_LIBDIR=lib \
+		-D KDE_INSTALL_LIBDIR=lib \
+		-D KDE_INSTALL_USE_QT_SYS_PATHS=ON \
 		-D CMAKE_BUILD_TYPE=Release \
 		-D BUILD_TESTING=OFF
 	cmake --build build
@@ -109,6 +115,13 @@ build() {
 package() {
 	cd "${srcdir}/${pkgname}-${pkgver}"
 	DESTDIR="${pkgdir}" cmake --install build
+
+	# garantia: nada pode ir para /usr/lib64 (no Void e um link para lib)
+	if [ -e "${pkgdir}/usr/lib64" ]; then
+		echo "erro: o pacote tem arquivos em /usr/lib64:" >&2
+		find "${pkgdir}/usr/lib64" >&2
+		return 1
+	fi
 }
 
 pre_install() {

@@ -14,7 +14,7 @@
 
 pkgname=krfb
 pkgver=26.08.3
-pkgrel=2
+pkgrel=3
 pkgdesc='Desktop Sharing (com o patch do VoidBR para o portal no Wayland)'
 arch=(x86_64)
 url='https://apps.kde.org/krfb/'
@@ -70,6 +70,8 @@ prepare() {
 build() {
 	cmake -B build -S "${pkgname}-${pkgver}" \
 		-D CMAKE_INSTALL_PREFIX=/usr \
+		-D KDE_INSTALL_LIBDIR=lib \
+		-D KDE_INSTALL_USE_QT_SYS_PATHS=ON \
 		-D CMAKE_BUILD_TYPE=None \
 		-D BUILD_TESTING=OFF
 	cmake --build build
