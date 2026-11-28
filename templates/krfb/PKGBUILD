@@ -60,6 +60,9 @@ prepare() {
 	# conexao propria com o portal, registrada como org.kde.krfb. O patch
 	# fica em patches/, a mesma pasta que o PKGFILE (Void) usa; o makepkg nao
 	# aceita arquivo local em subpasta no source=(), por isso vem do $startdir.
+	# o makepkg extrai por cima do src/ anterior (sem -C) e o arquivo novo do
+	# patch sobra de uma compilacao anterior: apaga antes de aplicar.
+	rm -f dbus/xdp_portal_bus.h
 	patch -Np1 -i "${startdir}/patches/01-xdg-portal-registry.patch"
 }
 
