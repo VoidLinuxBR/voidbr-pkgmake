@@ -1,6 +1,6 @@
 diff --git a/dbus/xdp_portal_bus.h b/dbus/xdp_portal_bus.h
 new file mode 100644
-index 0000000..a92cc3c
+index 0000000..d2bc8e4
 --- /dev/null
 +++ b/dbus/xdp_portal_bus.h
 @@ -0,0 +1,75 @@
@@ -71,13 +71,13 @@ index 0000000..a92cc3c
 +
 +// Portais antigos (antes do handle_token) devolvem outro caminho: nesse caso
 +// troca a assinatura feita antes do pedido pela do caminho devolvido.
-+inline void krfbPortalFollowRequest(const QString &esperado, const QDBusObjectPath &devolvido, QObject *receptor, const char *slot)
++inline void krfbPortalFollowRequest(const QString &esperado, const QString &devolvido, QObject *receptor, const char *slot)
 +{
-+    if (devolvido.path() == esperado) {
++    if (devolvido == esperado) {
 +        return;
 +    }
 +    krfbPortalBus().disconnect(QString(), esperado, QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"), receptor, slot);
-+    krfbPortalBus().connect(QString(), devolvido.path(), QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"), receptor, slot);
++    krfbPortalBus().connect(QString(), devolvido, QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"), receptor, slot);
 +}
 diff --git a/events/xdp/xdpevents.cpp b/events/xdp/xdpevents.cpp
 index 2788214..4c37240 100644
