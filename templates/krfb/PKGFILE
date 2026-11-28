@@ -93,7 +93,7 @@ prepare() {
 	cd "${pkgname}-${pkgver}"
 
 	# conexao propria com o portal, registrada como org.kde.krfb
-	patch -Np1 -i ../../patches/01-xdg-portal-registry.patch
+	patch -Np1 -i ../../01-xdg-portal-registry.patch
 }
 
 build() {
