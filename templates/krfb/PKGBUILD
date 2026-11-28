@@ -1,0 +1,80 @@
+# Maintainer: Vilmar Catafesta <vcatafesta@gmail.com>
+#
+# krfb para o Arch/Chili Linux com o patch do VoidBR para o portal
+# (xdg-desktop-portal) reconhecer o krfb no Plasma Wayland. Mesmo patch e
+# mesma explicacao do PKGFILE (Void) desta pasta.
+#
+# No Arch o portal tem suporte a systemd e descobre o programa pelo nome da
+# unidade (app-<id>...), mas o krfb aberto pelo Epoptes (ou por um script)
+# nao roda numa unidade assim e chega ao portal como "nao identificado". O
+# patch registra o krfb como org.kde.krfb, e com a pre-autorizacao do KDE
+# (tabela kde-authorized) ele passa sem a janela "Controle remoto solicitado".
+#
+# pkgrel acima do pacote do extra, para este prevalecer.
+
+pkgname=krfb
+pkgver=26.08.3
+pkgrel=2
+pkgdesc='Desktop Sharing (com o patch do VoidBR para o portal no Wayland)'
+arch=(x86_64)
+url='https://apps.kde.org/krfb/'
+license=(GPL-2.0-or-later GFDL-1.2-only LGPL-2.1-or-later)
+depends=(
+	glibc
+	kconfig
+	kconfigwidgets
+	kcoreaddons
+	kcrash
+	kdbusaddons
+	kdnssd
+	ki18n
+	knotifications
+	kpipewire
+	kstatusnotifieritem
+	kwallet
+	kwayland
+	kwidgetsaddons
+	kwindowsystem
+	kxmlgui
+	libstdc++
+	libvncserver
+	libx11
+	libxcb
+	libxtst
+	qt6-base
+	wayland
+	xcb-util-image
+	xdg-desktop-portal
+)
+makedepends=(
+	extra-cmake-modules
+	kdoctools
+	libxdamage
+	plasma-wayland-protocols
+)
+source=(
+	"https://download.kde.org/stable/release-service/${pkgver}/src/${pkgname}-${pkgver}.tar.xz"
+	"patches/01-xdg-portal-registry.patch"
+)
+sha256sums=(
+	'33d557b274684c3af8193a7ccd9a2096f5853ceef899f5ee2620b2030f32807b'
+	'4438a37fd670fac28d02b75fd862494cf1354a3bb008c3d56853f7f13f4a0ebb'
+)
+
+prepare() {
+	cd "${pkgname}-${pkgver}"
+	# conexao propria com o portal, registrada como org.kde.krfb
+	patch -Np1 -i "${srcdir}/01-xdg-portal-registry.patch"
+}
+
+build() {
+	cmake -B build -S "${pkgname}-${pkgver}" \
+		-D CMAKE_INSTALL_PREFIX=/usr \
+		-D CMAKE_BUILD_TYPE=None \
+		-D BUILD_TESTING=OFF
+	cmake --build build
+}
+
+package() {
+	DESTDIR="${pkgdir}" cmake --install build
+}

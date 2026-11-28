@@ -1,0 +1,128 @@
+# Maintainer: Vilmar Catafesta <vcatafesta@gmail.com>
+#
+# krfb (compartilhamento de tela do KDE, servidor VNC) com o patch do VoidBR
+# para o portal (xdg-desktop-portal) reconhecer o krfb no Plasma Wayland.
+#
+# Sem o patch, o krfb chega ao portal como "aplicativo nao identificado": no
+# Void (sem systemd) o portal nao tem como descobrir o nome do programa, e
+# entao nem a pre-autorizacao do KDE (tabela kde-authorized) nem o "lembrar"
+# da permissao valem, e a janela "Controle remoto solicitado" aparece toda vez
+# na maquina. Com o patch, o krfb fala com o portal por uma conexao D-Bus so
+# dele, registrada como org.kde.krfb (org.freedesktop.host.portal.Registry)
+# antes de qualquer outra chamada. Pre-autorizado, ele passa sem janela, o que
+# o Epoptes precisa para Observar/Assistir e transmitir no Plasma Wayland:
+#
+#   gdbus call --session --dest org.freedesktop.impl.portal.PermissionStore \
+#     --object-path /org/freedesktop/impl/portal/PermissionStore \
+#     --method org.freedesktop.impl.portal.PermissionStore.SetPermission \
+#     kde-authorized true remote-desktop org.kde.krfb "['yes']"
+#
+# Versao mais nova que a do Void (26.08.1), para este pacote prevalecer.
+
+pkgname=krfb
+pkgver=26.08.3
+pkgrel=1
+pkgdesc='KDE Desktop Sharing (com o patch do VoidBR para o portal no Wayland)'
+arch=(x86_64 aarch64)
+url='https://apps.kde.org/krfb/'
+license=(GPL-2.0-or-later GFDL-1.2-only LGPL-2.1-or-later)
+depends=(
+	kf6-kconfig
+	kf6-kconfigwidgets
+	kf6-kcoreaddons
+	kf6-kcrash
+	kf6-kdbusaddons
+	kf6-kdnssd
+	kf6-ki18n
+	kf6-knotifications
+	kf6-kstatusnotifieritem
+	kf6-kwallet
+	kf6-kwayland
+	kf6-kwidgetsaddons
+	kf6-kwindowsystem
+	kf6-kxmlgui
+	kpipewire
+	libvncserver
+	libX11
+	libxcb
+	libXtst
+	qt6-base
+	xcb-util-image
+	xdg-desktop-portal
+)
+makedepends=(
+	cmake
+	extra-cmake-modules
+	gettext
+	pkg-config
+	qt6-base
+	qt6-base-private-devel
+	qt6-tools
+	wayland-devel
+	kf6-kconfig
+	kf6-kdoctools
+	kf6-kdoctools-devel
+	kf6-ki18n-devel
+	kf6-kcompletion-devel
+	kf6-kconfig-devel
+	kf6-kcoreaddons-devel
+	kf6-kcrash-devel
+	kf6-kdbusaddons-devel
+	kf6-kdnssd-devel
+	kf6-knotifications-devel
+	kf6-kwallet-devel
+	kf6-kwidgetsaddons-devel
+	kf6-kstatusnotifieritem-devel
+	kf6-kxmlgui-devel
+	kf6-kwayland-devel
+	libvncserver-devel
+	libXtst-devel
+	xcb-util-image-devel
+	pipewire-devel
+	plasma-wayland-protocols
+	kpipewire-devel
+)
+source=("https://download.kde.org/stable/release-service/${pkgver}/src/${pkgname}-${pkgver}.tar.xz")
+sha256sums=('33d557b274684c3af8193a7ccd9a2096f5853ceef899f5ee2620b2030f32807b')
+
+prepare() {
+	# sempre de um fonte limpo: o pkgmake extrai por cima do anterior
+	cd "${srcdir}"
+	rm -rf "${pkgname}-${pkgver}"
+	tar -xJf "${pkgname}-${pkgver}.tar.xz"
+	cd "${pkgname}-${pkgver}"
+
+	# conexao propria com o portal, registrada como org.kde.krfb
+	patch -Np1 -i ../../patches/01-xdg-portal-registry.patch
+}
+
+build() {
+	cd "${srcdir}/${pkgname}-${pkgver}"
+	cmake -B build \
+		-D CMAKE_INSTALL_PREFIX=/usr \
+		-D CMAKE_INSTALL_LIBDIR=lib \
+		-D CMAKE_BUILD_TYPE=Release \
+		-D BUILD_TESTING=OFF
+	cmake --build build
+}
+
+package() {
+	cd "${srcdir}/${pkgname}-${pkgver}"
+	DESTDIR="${pkgdir}" cmake --install build
+}
+
+pre_install() {
+	log "Iniciando instalação"
+}
+
+post_install() {
+	log "Finalizando instalação"
+}
+
+pre_upgrade() {
+	log "Iniciando upgrade"
+}
+
+post_upgrade() {
+	log "Finalizando upgrade"
+}

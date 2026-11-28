@@ -1,0 +1,138 @@
+diff --git a/dbus/xdp_portal_bus.h b/dbus/xdp_portal_bus.h
+new file mode 100644
+index 0000000..23f61ae
+--- /dev/null
++++ b/dbus/xdp_portal_bus.h
+@@ -0,0 +1,50 @@
++/*
++    VoidBR patch: conexao D-Bus propria do krfb com o portal (xdg-desktop-portal)
++
++    O portal so aplica as permissoes guardadas para um programa (a
++    pre-autorizacao "kde-authorized" do KDE e o "lembrar" do restore token)
++    se souber quem ele e. Fora do Flatpak, ele descobre pelo nome da unidade
++    do systemd (app-<id>...); sem systemd (Void, runit), ou quando o krfb e
++    aberto por outro programa, o krfb vira "aplicativo nao identificado" e a
++    janela de permissao aparece toda vez.
++
++    O programa pode dizer quem e pelo org.freedesktop.host.portal.Registry,
++    mas so ANTES de qualquer outra chamada ao portal naquela conexao. Na
++    conexao padrao do Qt (sessionBus) isso nao da: o Qt e o tema do Plasma ja
++    falam com o portal durante a criacao do QApplication. Por isso as chamadas
++    do krfb ao portal (ScreenCast e RemoteDesktop) vao por uma conexao so
++    dele, registrada como org.kde.krfb assim que e aberta. Os dois plugins
++    (framebuffer pipewire e eventos xdp) usam a mesma conexao, pelo nome: a
++    sessao do portal pertence a conexao que a criou.
++
++    SPDX-License-Identifier: GPL-2.0-or-later
++*/
++
++#pragma once
++
++#include <QDBusConnection>
++#include <QDBusMessage>
++#include <QDebug>
++#include <QVariantMap>
++
++inline QDBusConnection krfbPortalBus()
++{
++    const QString nome = QStringLiteral("krfb-xdg-portal");
++    QDBusConnection bus(nome);
++    if (bus.isConnected()) {
++        return bus;
++    }
++    bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, nome);
++    QDBusMessage msg = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"),
++                                                      QStringLiteral("/org/freedesktop/portal/desktop"),
++                                                      QStringLiteral("org.freedesktop.host.portal.Registry"),
++                                                      QStringLiteral("Register"));
++    msg << QStringLiteral("org.kde.krfb") << QVariantMap();
++    const QDBusMessage resposta = bus.call(msg, QDBus::Block, 5000);
++    if (resposta.type() == QDBusMessage::ErrorMessage) {
++        // Portal antigo (sem Registry) ou conexao ja identificada: segue
++        // como antes, o portal so vai pedir permissao na tela.
++        qWarning() << "krfb: nao consegui registrar org.kde.krfb no portal:" << resposta.errorMessage();
++    }
++    return bus;
++}
+diff --git a/events/xdp/xdpevents.cpp b/events/xdp/xdpevents.cpp
+index 2788214..4c37240 100644
+--- a/events/xdp/xdpevents.cpp
++++ b/events/xdp/xdpevents.cpp
+@@ -10,6 +10,7 @@
+ 
+ #include "rfbservermanager.h"
+ #include "xdp_dbus_remotedesktop_interface.h"
++#include "../../dbus/xdp_portal_bus.h" // VoidBR patch
+ 
+ #include <linux/input.h>
+ 
+@@ -42,7 +43,7 @@ EventData::EventData()
+ void EventData::init()
+ {
+     dbusXdpRemoteDesktopService.reset(new OrgFreedesktopPortalRemoteDesktopInterface(QStringLiteral("org.freedesktop.portal.Desktop"),
+-                                                                                     QStringLiteral("/org/freedesktop/portal/desktop"), QDBusConnection::sessionBus()));
++                                                                                     QStringLiteral("/org/freedesktop/portal/desktop"), krfbPortalBus()));
+ }
+ 
+ void XdpEventHandler::handleKeyboard(bool down, rfbKeySym keySym)
+diff --git a/framebuffers/pipewire/pw_framebuffer.cpp b/framebuffers/pipewire/pw_framebuffer.cpp
+index a50aee5..7550d99 100644
+--- a/framebuffers/pipewire/pw_framebuffer.cpp
++++ b/framebuffers/pipewire/pw_framebuffer.cpp
+@@ -33,6 +33,7 @@
+ #include "screencasting.h"
+ #include "xdp_dbus_remotedesktop_interface.h"
+ #include "xdp_dbus_screencast_interface.h"
++#include "../../dbus/xdp_portal_bus.h" // VoidBR patch
+ #include <DmaBufHandler>
+ #include <PipeWireSourceStream>
+ 
+@@ -127,10 +128,10 @@ void PWFrameBuffer::Private::initDbus()
+     qInfo() << "Initializing D-Bus connectivity with XDG Desktop Portal";
+     dbusXdpScreenCastService.reset(new OrgFreedesktopPortalScreenCastInterface(QStringLiteral("org.freedesktop.portal.Desktop"),
+                                                                                QStringLiteral("/org/freedesktop/portal/desktop"),
+-                                                                               QDBusConnection::sessionBus()));
++                                                                               krfbPortalBus()));
+     dbusXdpRemoteDesktopService.reset(new OrgFreedesktopPortalRemoteDesktopInterface(QStringLiteral("org.freedesktop.portal.Desktop"),
+                                                                                      QStringLiteral("/org/freedesktop/portal/desktop"),
+-                                                                                     QDBusConnection::sessionBus()));
++                                                                                     krfbPortalBus()));
+     auto version = dbusXdpScreenCastService->version();
+     if (version < MIN_SUPPORTED_XDP_KDE_SC_VERSION) {
+         qCWarning(KRFB_FB_PIPEWIRE) << "Unsupported XDG Portal screencast interface version:" << version;
+@@ -151,7 +152,7 @@ void PWFrameBuffer::Private::initDbus()
+     }
+ 
+     qInfo() << "DBus session created: " << sessionReply.value().path();
+-    QDBusConnection::sessionBus().connect(QString(),
++    krfbPortalBus().connect(QString(),
+                                           sessionReply.value().path(),
+                                           QStringLiteral("org.freedesktop.portal.Request"),
+                                           QStringLiteral("Response"),
+@@ -202,7 +203,7 @@ void PWFrameBuffer::Private::handleSessionCreated(quint32 code, const QVariantMa
+         isValid = false;
+         return;
+     }
+-    QDBusConnection::sessionBus().connect(QString(),
++    krfbPortalBus().connect(QString(),
+                                           selectorReply.value().path(),
+                                           QStringLiteral("org.freedesktop.portal.Request"),
+                                           QStringLiteral("Response"),
+@@ -242,7 +243,7 @@ void PWFrameBuffer::Private::handleDevicesSelected(quint32 code, const QVariantM
+         isValid = false;
+         return;
+     }
+-    QDBusConnection::sessionBus().connect(QString(),
++    krfbPortalBus().connect(QString(),
+                                           selectorReply.value().path(),
+                                           QStringLiteral("org.freedesktop.portal.Request"),
+                                           QStringLiteral("Response"),
+@@ -276,7 +277,7 @@ void PWFrameBuffer::Private::handleSourcesSelected(quint32 code, const QVariantM
+         {QStringLiteral("handle_token"), QStringLiteral("krfb%1").arg(QRandomGenerator::global()->generate())}};
+     auto startReply = dbusXdpRemoteDesktopService->Start(sessionPath, QString(), startParameters);
+     startReply.waitForFinished();
+-    QDBusConnection::sessionBus().connect(QString(),
++    krfbPortalBus().connect(QString(),
+                                           startReply.value().path(),
+                                           QStringLiteral("org.freedesktop.portal.Request"),
+                                           QStringLiteral("Response"),
