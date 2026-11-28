@@ -52,19 +52,15 @@ makedepends=(
 	libxdamage
 	plasma-wayland-protocols
 )
-source=(
-	"https://download.kde.org/stable/release-service/${pkgver}/src/${pkgname}-${pkgver}.tar.xz"
-	"patches/01-xdg-portal-registry.patch"
-)
-sha256sums=(
-	'33d557b274684c3af8193a7ccd9a2096f5853ceef899f5ee2620b2030f32807b'
-	'4438a37fd670fac28d02b75fd862494cf1354a3bb008c3d56853f7f13f4a0ebb'
-)
+source=("https://download.kde.org/stable/release-service/${pkgver}/src/${pkgname}-${pkgver}.tar.xz")
+sha256sums=('33d557b274684c3af8193a7ccd9a2096f5853ceef899f5ee2620b2030f32807b')
 
 prepare() {
 	cd "${pkgname}-${pkgver}"
-	# conexao propria com o portal, registrada como org.kde.krfb
-	patch -Np1 -i "${srcdir}/01-xdg-portal-registry.patch"
+	# conexao propria com o portal, registrada como org.kde.krfb. O patch
+	# fica em patches/, a mesma pasta que o PKGFILE (Void) usa; o makepkg nao
+	# aceita arquivo local em subpasta no source=(), por isso vem do $startdir.
+	patch -Np1 -i "${startdir}/patches/01-xdg-portal-registry.patch"
 }
 
 build() {
