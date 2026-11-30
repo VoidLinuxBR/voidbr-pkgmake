@@ -1,0 +1,25 @@
+--- a/krfb/main.cpp
++++ b/krfb/main.cpp
+@@ -151,7 +151,21 @@
+     MainWindow mainWindow;
+     TrayIcon trayicon(&mainWindow);
+ 
+-    QObject::connect(&service, &KDBusService::activateRequested, &mainWindow, [&mainWindow](const QStringList & /*arguments*/, const QString & /*workdir*/) {
++    // VoidBR patch: com --nodialog a janela principal nunca aparece. Quem
++    // abre o krfb assim (o Epoptes, por exemplo) controla tudo pela
++    // configuracao, e a janela "Compartilhamento do ambiente de trabalho"
++    // aparecia mesmo assim no Plasma, mostrando a senha de convite. O
++    // WA_DontShowOnScreen vale para qualquer caminho que chame show(); a
++    // ativacao pelo D-Bus tambem e ignorada. O icone da bandeja continua.
++    const bool semJanela = parser.isSet(nodialogOption);
++    if (semJanela) {
++        mainWindow.setAttribute(Qt::WA_DontShowOnScreen, true);
++    }
++
++    QObject::connect(&service, &KDBusService::activateRequested, &mainWindow, [&mainWindow, semJanela](const QStringList & /*arguments*/, const QString & /*workdir*/) {
++        if (semJanela) {
++            return;
++        }
+         if (!mainWindow.isVisible()) {
+             mainWindow.setVisible(true);
+         } else {

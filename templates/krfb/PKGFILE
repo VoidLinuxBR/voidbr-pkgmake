@@ -17,11 +17,16 @@
 #     --method org.freedesktop.impl.portal.PermissionStore.SetPermission \
 #     kde-authorized true remote-desktop org.kde.krfb "['yes']"
 #
+# Segundo patch (02-nodialog-sem-janela.patch): com --nodialog, como o Epoptes
+# abre o krfb, a janela "Compartilhamento do ambiente de trabalho" nunca
+# aparece (aparecia no Plasma mesmo assim, com a senha de convite). O icone
+# da bandeja continua.
+#
 # Versao mais nova que a do Void (26.08.1), para este pacote prevalecer.
 
 pkgname=krfb
 pkgver=26.08.3
-pkgrel=3
+pkgrel=4
 pkgdesc='KDE Desktop Sharing (com o patch do VoidBR para o portal no Wayland)'
 arch=(x86_64 aarch64)
 url='https://apps.kde.org/krfb/'
@@ -94,6 +99,8 @@ prepare() {
 
 	# conexao propria com o portal, registrada como org.kde.krfb
 	patch -Np1 -i ../../01-xdg-portal-registry.patch
+	# com --nodialog a janela principal nunca aparece
+	patch -Np1 -i ../../02-nodialog-sem-janela.patch
 }
 
 build() {

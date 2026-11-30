@@ -10,11 +10,14 @@
 # patch registra o krfb como org.kde.krfb, e com a pre-autorizacao do KDE
 # (tabela kde-authorized) ele passa sem a janela "Controle remoto solicitado".
 #
+# Segundo patch (02-nodialog-sem-janela.patch): com --nodialog a janela
+# "Compartilhamento do ambiente de trabalho" nunca aparece.
+#
 # pkgrel acima do pacote do extra, para este prevalecer.
 
 pkgname=krfb
 pkgver=26.08.3
-pkgrel=4
+pkgrel=5
 pkgdesc='Desktop Sharing (com o patch do VoidBR para o portal no Wayland)'
 arch=(x86_64)
 url='https://apps.kde.org/krfb/'
@@ -53,9 +56,11 @@ makedepends=(
 	plasma-wayland-protocols
 )
 source=("https://download.kde.org/stable/release-service/${pkgver}/src/${pkgname}-${pkgver}.tar.xz"
-	01-xdg-portal-registry.patch)
+	01-xdg-portal-registry.patch
+	02-nodialog-sem-janela.patch)
 sha256sums=('33d557b274684c3af8193a7ccd9a2096f5853ceef899f5ee2620b2030f32807b'
-	'dd2f2c2e2a8d576b073f97db09969dd5dad239038a57bc669a2ddf53e167fa7d')
+	'dd2f2c2e2a8d576b073f97db09969dd5dad239038a57bc669a2ddf53e167fa7d'
+	'afe1782e9ba455e2fcbbc9698b26b927d3c9f0e0c3b25e952a3b5965e7bd8b74')
 
 prepare() {
 	cd "${pkgname}-${pkgver}"
@@ -65,6 +70,8 @@ prepare() {
 	# patch sobra de uma compilacao anterior: apaga antes de aplicar.
 	rm -f dbus/xdp_portal_bus.h
 	patch -Np1 -i "${srcdir}/01-xdg-portal-registry.patch"
+	# com --nodialog a janela principal nunca aparece
+	patch -Np1 -i "${srcdir}/02-nodialog-sem-janela.patch"
 }
 
 build() {
