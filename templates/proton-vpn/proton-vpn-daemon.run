@@ -1,0 +1,12 @@
+#!/bin/sh
+# Proton VPN daemon (split tunneling) - serviço runit do VoidBR
+# equivalente ao proton.VPN.service do Arch/Debian
+exec 2>&1
+
+# o daemon registra o nome me.proton.vpn.split_tunneling no barramento de sistema
+sv check dbus >/dev/null || exit 1
+
+# o bcc anexa os tracepoints de execve pelo tracefs
+mountpoint -q /sys/kernel/tracing || mount -t tracefs tracefs /sys/kernel/tracing
+
+exec /usr/bin/python3 -m proton.vpn.daemon

@@ -1,0 +1,100 @@
+diff --git a/src/kill_switch/systemd.rs b/src/kill_switch/systemd.rs
+index 9f9f318..daf35ef 100644
+--- a/src/kill_switch/systemd.rs
++++ b/src/kill_switch/systemd.rs
+@@ -21,7 +21,7 @@
+ //! Permanent mode has no state file: this unit's *enablement* is the setting.
+ 
+ use async_trait::async_trait;
+-use zbus::{proxy, Connection};
++use zbus::proxy;
+ 
+ use super::error::{PersistenceError, Result};
+ 
+@@ -66,61 +66,46 @@ trait SystemdUnitFiles {
+ #[derive(Default)]
+ pub struct SystemdBootUnit;
+ 
++/// VoidBR (runit): sem systemd, o modo permanente fica gravado neste arquivo.
++/// O script /etc/runit/core-services/98-proton-vpn-kill-switch.sh lê o
++/// arquivo no boot e roda `proton-vpn-kill-switch-service --apply-boot-rules`.
++pub const BOOT_FLAG: &str = "/var/lib/proton-vpn/kill-switch-permanent";
++
+ impl SystemdBootUnit {
+     async fn set(&self, enabled: bool) -> Result<()> {
+-        let wanted = if enabled { "enabled" } else { "disabled" };
+-        let failed = |e: zbus::Error| {
+-            if enabled {
+-                PersistenceError::Enable(BOOT_UNIT, e)
+-            } else {
+-                PersistenceError::Disable(BOOT_UNIT, e)
+-            }
+-        };
+-
+-        let connection = Connection::system().await.map_err(failed)?;
+-        let proxy = SystemdUnitFilesProxy::new(&connection)
+-            .await
+-            .map_err(failed)?;
++        let path = std::path::Path::new(BOOT_FLAG);
+ 
+-        // The kill switch is re-enabled on every connection state change, so
+-        // the usual call asks for the state it is already in. This sits on the
+-        // connect path, so keep it a read.
+-        if is_enabled(&proxy).await.map_err(failed)? == enabled {
++        // Chamado a cada mudança de estado da conexão: se já está como
++        // pedido, não mexe no disco.
++        if path.exists() == enabled {
+             return Ok(());
+         }
+ 
+-        if enabled {
+-            // force: replace a symlink left pointing somewhere stale rather
+-            // than failing.
+-            let runtime = false;
+-            let force = true;
+-            proxy
+-                .enable_unit_files(&[BOOT_UNIT], runtime, force)
+-                .await
+-                .map_err(failed)?;
++        let written = if enabled {
++            path.parent()
++                .map(std::fs::create_dir_all)
++                .transpose()
++                .and_then(|_| std::fs::write(path, b""))
+         } else {
+-            let runtime = false;
+-            proxy
+-                .disable_unit_files(&[BOOT_UNIT], runtime)
+-                .await
+-                .map_err(failed)?;
+-        }
++            std::fs::remove_file(path)
++        };
+ 
+-        // systemd answers OK even when it linked nothing, e.g. for a unit with
+-        // no [Install] section, so read the state back rather than trust the
+-        // reply.
+-        if is_enabled(&proxy).await.map_err(failed)? != enabled {
+-            return Err(PersistenceError::NotApplied(BOOT_UNIT, wanted).into());
+-        }
++        written.map_err(|e| {
++            let e = zbus::Error::InputOutput(std::sync::Arc::new(e));
++            if enabled {
++                PersistenceError::Enable(BOOT_UNIT, e)
++            } else {
++                PersistenceError::Disable(BOOT_UNIT, e)
++            }
++        })?;
+ 
+-        // No Manager.Reload: only the next boot reads the symlink, and it is
+-        // slow enough to be worth not failing the call over.
+         Ok(())
+     }
+ }
+ 
+ /// Whether the boot unit is currently enabled. A missing unit file counts as
+ /// disabled, so turning it off on a machine without the package is a no-op.
++#[allow(dead_code)]
+ async fn is_enabled(proxy: &SystemdUnitFilesProxy<'_>) -> zbus::Result<bool> {
+     match proxy.get_unit_file_state(BOOT_UNIT).await {
+         Ok(state) => Ok(state == "enabled"),

@@ -1,0 +1,247 @@
+# Maintainer: Vilmar Catafesta <vcatafesta@gmail.com>
+# NOTE: Baseado nos pacotes oficiais do Arch Linux (extra/proton-vpn-*, extra/python-proton-*)
+
+pkgbase=proton-vpn
+pkgname=(python3-proton-core
+	python3-proton-keyring-linux
+	python3-proton-vpn-api-core
+	proton-vpn-daemon
+	proton-vpn-gtk-app
+	proton-vpn-cli)
+pkgver=4.20.0
+pkgrel=1
+pkgdesc="Proton VPN para Linux (app GTK, CLI, daemon e bibliotecas)"
+arch=('x86_64')
+url="https://github.com/ProtonVPN"
+license=('GPL-3.0-or-later')
+makedepends=(git cargo rust cmake pkg-config clang libmnl-devel libnftnl-devel
+	python3-build python3-installer python3-setuptools python3-wheel)
+options=('!emptydirs')
+
+# versões de cada componente (cada package_*() usa a sua)
+_core_ver=0.7.4
+_keyring_ver=0.2.3
+_api_ver=6.2.0
+_daemon_ver=0.14.3
+_gtk_ver=4.20.0
+_cli_ver=1.1.2
+_protun_commit=12e7755a112f59b7b843da79290b3de25febf653
+
+source=("python-proton-core::git+${url}/python-proton-core.git#tag=v${_core_ver}"
+	"python-proton-keyring-linux::git+${url}/python-proton-keyring-linux.git#tag=v${_keyring_ver}"
+	"python-proton-vpn-api-core::git+${url}/python-proton-vpn-api-core.git#tag=v${_api_ver}"
+	"protun::git+${url}/protun.git#commit=${_protun_commit}"
+	"proton-vpn-daemon::git+${url}/proton-vpn-daemon.git#tag=v${_daemon_ver}"
+	"proton-vpn-gtk-app::git+${url}/proton-vpn-gtk-app.git#tag=v${_gtk_ver}"
+	"proton-vpn-cli::git+${url}/proton-vpn-cli.git#tag=v${_cli_ver}"
+	'fix-protun-dbus-startup-race.patch'
+	'voidbr-kill-switch-runit.patch'
+	'split-tunneling.patch'
+	'proton-vpn-daemon.run'
+	'98-proton-vpn-kill-switch.sh')
+sha256sums=('SKIP'
+	'SKIP'
+	'SKIP'
+	'SKIP'
+	'SKIP'
+	'SKIP'
+	'SKIP'
+	'36b89eacb44d3e4a63522db312ce8a138b1b80234b862566a59c2b6f8e2a0a7d'
+	'282b89d188c8cc210050d1818c2b9be8568727530da5dfcf35ee5f6a5a652e1b'
+	'8d3107bd22fb7267e07ad4faa3a50054a77833de6d2da582262141a6e48aea47'
+	'e83ecc6f5f58230666c6a2f7cce149a90b1b61236b1b77bf72654f90d1cd7855'
+	'4951d9e82d9c48818e5d79421be9f392fac5d00ed467e41632b7fc4e32dca38d')
+
+prepare() {
+	# api-core: protun do commit fixado + correção do race do D-Bus (Arch)
+	cd "$srcdir/python-proton-vpn-api-core" || return 1
+	rm -rf dependencies/protun
+	cp -a "$srcdir/protun" dependencies/protun || return 1
+	patch -Np1 -i "$srcdir/fix-protun-dbus-startup-race.patch" || return 1
+	# runit: modo permanente do kill switch por arquivo, sem systemd
+	patch -Np1 -i "$srcdir/voidbr-kill-switch-runit.patch" || return 1
+	# sem systemd o NetworkManager usa o program= do plugin
+	sed -i '/^SystemdService=/d' resources/nm-protun.name
+
+	# daemon: tracepoints em vez de kprobes (Arch)
+	cd "$srcdir/proton-vpn-daemon" || return 1
+	patch -Np1 -i "$srcdir/split-tunneling.patch" || return 1
+	sed -i '/^SystemdService=/d' rpmbuild/SOURCES/dbus.service
+}
+
+build() {
+	local _p
+
+	# api-core: biblioteca Rust (platform.abi3.so) + binários do NM e do kill switch
+	cd "$srcdir/python-proton-vpn-api-core" || return 1
+	CARGO_REGISTRIES_PROTON_INDEX="sparse+https://rust-registry.proton.me/index/" \
+		cargo build --release --locked \
+		--bin nm-protun-service \
+		--bin proton-vpn-kill-switch-service \
+		--lib \
+		--features 'protun,python,core,local_agent,kill_switch,telemetry' || return 1
+	install -Dm755 target/release/libproton_vpn_platform.so proton/vpn/platform.abi3.so || return 1
+
+	# wheels python de todos os componentes
+	for _p in python-proton-core python-proton-keyring-linux python-proton-vpn-api-core \
+		proton-vpn-daemon proton-vpn-gtk-app proton-vpn-cli; do
+		cd "$srcdir/$_p" || return 1
+		python3 -m build --wheel --no-isolation || return 1
+	done
+}
+
+package_python3-proton-core() {
+	pkgver=$_core_ver
+	pkgdesc="Proton core: lógica comum usada pelos componentes da Proton"
+	depends=(python3 python3-aiohttp python3-bcrypt python3-gnupg python3-importlib_metadata
+		python3-openssl python3-requests)
+
+	cd "$srcdir/python-proton-core" || return 1
+	python3 -m installer --destdir="$pkgdir" dist/*.whl
+}
+
+package_python3-proton-keyring-linux() {
+	pkgver=$_keyring_ver
+	pkgdesc="Proton keyring-linux: armazena as credenciais no Secret Service"
+	depends=(python3 python3-keyring python3-SecretStorage "python3-proton-core>=${_core_ver}"
+		gnome-keyring)
+
+	cd "$srcdir/python-proton-keyring-linux" || return 1
+	python3 -m installer --destdir="$pkgdir" dist/*.whl
+}
+
+package_python3-proton-vpn-api-core() {
+	pkgver=$_api_ver
+	pkgdesc="Proton VPN api-core: API do Proton VPN, plugin protun do NetworkManager e kill switch"
+	depends=(python3 libmnl libnftnl libnm NetworkManager NetworkManager-openvpn
+		python3-cryptography python3-dbus-fast python3-distro python3-Jinja2
+		"python3-proton-core>=${_core_ver}" python3-cairo python3-gobject python3-pynacl
+		python3-packaging python3-sentry python3-fido2)
+	optdepends=('polkit: permite a um admin desligar o kill switch de outro usuário')
+
+	cd "$srcdir/python-proton-vpn-api-core" || return 1
+	python3 -m installer --destdir="$pkgdir" dist/*.whl
+
+	# plugin protun do NetworkManager
+	install -Dm755 target/release/nm-protun-service "$pkgdir/usr/libexec/nm-protun-service"
+	install -Dm644 resources/nm-protun-service.conf \
+		"$pkgdir/usr/share/dbus-1/system.d/nm-protun-service.conf"
+	install -Dm644 resources/nm-protun.name \
+		"$pkgdir/usr/lib/NetworkManager/VPN/nm-protun.name"
+
+	# kill switch (ativado via D-Bus)
+	install -Dm755 target/release/proton-vpn-kill-switch-service \
+		"$pkgdir/usr/libexec/proton-vpn-kill-switch-service"
+	install -Dm644 resources/proton-vpn-kill-switch.conf \
+		"$pkgdir/usr/share/dbus-1/system.d/me.proton.vpn.kill_switch.conf"
+	install -Dm644 resources/proton-vpn-kill-switch.dbus-service \
+		"$pkgdir/usr/share/dbus-1/system-services/me.proton.vpn.kill_switch.service"
+	install -Dm755 resources/proton-vpn-disable-kill-switch \
+		"$pkgdir/usr/libexec/proton-vpn-disable-kill-switch"
+	install -Dm644 resources/me.proton.vpn.kill-switch.disable.policy \
+		"$pkgdir/usr/share/polkit-1/actions/me.proton.vpn.kill-switch.disable.policy"
+
+	# kill switch permanente no boot (runit, no lugar do proton-vpn-kill-switch-boot.service)
+	install -Dm644 "$srcdir/98-proton-vpn-kill-switch.sh" \
+		"$pkgdir/etc/runit/core-services/98-proton-vpn-kill-switch.sh"
+}
+
+package_proton-vpn-daemon() {
+	pkgver=$_daemon_ver
+	pkgdesc="Proton VPN daemon (split tunneling)"
+	license=('GPL-3.0-only')
+	depends=(python3 python3-dbus-fast python3-psutil python3-bcc python3-packaging
+		"python3-proton-vpn-api-core>=6.0.0" wireguard-tools)
+	optdepends=('linux-headers: o bcc usa os headers do kernel se o módulo kheaders não estiver disponível')
+
+	cd "$srcdir/proton-vpn-daemon" || return 1
+	python3 -m installer --destdir="$pkgdir" dist/proton_vpn_daemon-*.whl
+
+	install -Dm644 rpmbuild/SOURCES/dbus.service \
+		"$pkgdir/usr/share/dbus-1/system-services/me.proton.vpn.split_tunneling.service"
+	install -Dm644 rpmbuild/SOURCES/dbus.conf \
+		"$pkgdir/usr/share/dbus-1/system.d/me.proton.vpn.split_tunneling.conf"
+
+	# serviço runit (no lugar do proton.VPN.service)
+	install -Dm755 "$srcdir/proton-vpn-daemon.run" "$pkgdir/etc/sv/proton-vpn-daemon/run"
+	ln -sf /run/runit/supervise.proton-vpn-daemon "$pkgdir/etc/sv/proton-vpn-daemon/supervise"
+}
+
+package_proton-vpn-gtk-app() {
+	pkgver=$_gtk_ver
+	pkgdesc="Proton VPN: app GTK oficial"
+	depends=(glib pango gtk4 libnotify gdk-pixbuf librsvg python3 python3-cairo python3-dbus
+		python3-distro python3-gobject python3-packaging proton-vpn-daemon
+		"python3-proton-core>=${_core_ver}" "python3-proton-keyring-linux>=${_keyring_ver}"
+		"python3-proton-vpn-api-core>=${_api_ver}" python3-requests)
+
+	cd "$srcdir/proton-vpn-gtk-app" || return 1
+	python3 -m installer --destdir="$pkgdir" dist/*.whl
+
+	install -Dm644 rpmbuild/SOURCES/proton.vpn.app.gtk.desktop \
+		"$pkgdir/usr/share/applications/proton.vpn.app.gtk.desktop"
+	install -Dm644 rpmbuild/SOURCES/proton-vpn-logo.svg \
+		"$pkgdir/usr/share/icons/hicolor/scalable/apps/proton-vpn-logo.svg"
+	install -Dm644 proton/vpn/app/gtk/assets/icons/proton-vpn-sign.svg \
+		"$pkgdir/usr/share/icons/hicolor/scalable/apps/proton-vpn-sign.svg"
+}
+
+package_proton-vpn-cli() {
+	pkgver=$_cli_ver
+	pkgdesc="Proton VPN: CLI oficial (comando protonvpn)"
+	license=('GPL-3.0-only')
+	depends=(python3 python3-click python3-dbus-fast python3-packaging
+		"python3-proton-core>=${_core_ver}" "python3-proton-vpn-api-core>=6.0.0"
+		"python3-proton-keyring-linux>=${_keyring_ver}" proton-vpn-daemon python3-sentry
+		python3-tabulate)
+
+	cd "$srcdir/proton-vpn-cli" || return 1
+	python3 -m installer --destdir="$pkgdir" dist/*.whl
+}
+
+# -------------------------------------------------
+# api-core: um kill switch em execução segura o nome no D-Bus com o binário
+# antigo e impede a ativação do novo (igual ao .install do Arch)
+# -------------------------------------------------
+post_install_python3-proton-vpn-api-core() {
+	log "Reinicie o NetworkManager para carregar o plugin protun: sudo sv restart NetworkManager"
+}
+
+post_upgrade_python3-proton-vpn-api-core() {
+	pkill -f '^/usr/libexec/proton-vpn-kill-switch-service' || true
+}
+
+post_remove_python3-proton-vpn-api-core() {
+	pkill -f '^/usr/libexec/proton-vpn-kill-switch-service' || true
+}
+
+# -------------------------------------------------
+# daemon: só avisa como habilitar o serviço runit
+# -------------------------------------------------
+post_install_proton-vpn-daemon() {
+	log "Para usar o split tunneling, habilite o serviço:"
+	log "  sudo ln -s /etc/sv/proton-vpn-daemon /var/service/"
+}
+
+post_upgrade_proton-vpn-daemon() {
+	if [ -e /var/service/proton-vpn-daemon ]; then
+		sv restart proton-vpn-daemon || true
+	fi
+}
+
+pre_remove_proton-vpn-daemon() {
+	# no upgrade o xbps também roda o REMOVE do pacote antigo: mantém o serviço
+	[ "$UPDATE" = "yes" ] && return 0
+	if [ -e /var/service/proton-vpn-daemon ]; then
+		sv down proton-vpn-daemon || true
+		rm -f /var/service/proton-vpn-daemon
+	fi
+}
+
+post_install_proton-vpn-gtk-app() {
+	log "O launcher se chama: 'protonvpn-app'"
+}
+
+post_install_proton-vpn-cli() {
+	log "O comando se chama: 'protonvpn'"
+}

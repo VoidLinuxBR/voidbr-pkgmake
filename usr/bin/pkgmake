@@ -4,7 +4,7 @@
 #
 #  pkgmake — makepkg-like tool for Void XBPS
 #  Created: dom 21 dez 2025 11:47:51 -04
-#  Updated: qua 25 nov 2026 08:37:33 -04
+#  Updated: sex 04 dez 2026 12:41:46 -04
 #
 #  Copyright (c) 2019-2026, Vilmar Catafesta <vcatafesta@gmail.com>
 #  Assembled By Vilmar Catafesta for the ChiliLinux project.
@@ -45,7 +45,7 @@ set -o pipefail
 
 #system
 declare APP="${0##*/}"
-declare _VERSION_="1.12.0-20261125"
+declare _VERSION_="1.13.0-20261204"
 declare APPDESC="$APP - Wraper for xbps-create"
 declare distro="$(uname -n)"
 declare DEPENDENCIES=(tput)
@@ -1635,8 +1635,10 @@ hook_emitir() {
 }
 
 # variáveis que cada package_<nome>() pode redefinir; voltam ao valor comum antes do próximo
-SPLIT_VARS=(pkgdesc depends provides replaces conflicts backup license optdepends shlib_provides)
+SPLIT_VARS=(pkgver pkgrel pkgdesc depends provides replaces conflicts backup license optdepends shlib_provides)
 declare -A SPLIT_SAVED=()
+# pkgver final de cada subpacote gerado (nome → nome-versão_revisão)
+declare -A BUILT_PKGVER=()
 
 split_salvar() {
 	local v
@@ -2674,10 +2676,9 @@ run_pkgver_fn() {
 # empacotar_pacote <função>
 #   INSTALL/REMOVE, package()/package_<nome>(), xbps-create, assinatura e índice de UM pacote ($pkgname)
 ################################################################################################################
-empacotar_pacote() {
-	local fn="${1:-package}"
-
+criar_scripts_pacote() {
 	PKGOUT="${pkgname}-${pkgver}_${pkgrel}.${ARCH}.xbps"
+	BUILT_PKGVER[$pkgname]="${pkgname}-${pkgver}_${pkgrel}"
 
 	# -------------------------------------------------
 	# Pre/Post install
@@ -2690,6 +2691,16 @@ empacotar_pacote() {
 
 	if ! $IS_REMOVE_CREATED; then
 		sh_create_REMOVE
+	fi
+}
+
+empacotar_pacote() {
+	local fn="${1:-package}"
+
+	# pacote dividido: package_<nome>() pode definir pkgver/pkgrel próprios,
+	# então o nome do .xbps e o INSTALL/REMOVE só são gerados depois dela
+	if ! ((SPLIT)); then
+		criar_scripts_pacote
 	fi
 
 	# -------------------------------------------------
@@ -2726,6 +2737,7 @@ empacotar_pacote() {
 	if ((SPLIT)); then
 		normalize_deps
 		normalize_dep_patterns
+		criar_scripts_pacote
 	fi
 
 	# -------------------------------------------------
@@ -2874,6 +2886,8 @@ run_all() {
 			IS_REMOVE_CREATED=false
 			empacotar_pacote "package_${_n}"
 		done
+		# devolve pkgver/pkgrel/depends... comuns para o que vem depois
+		split_restaurar
 	else
 		empacotar_pacote package
 	fi
@@ -2890,7 +2904,7 @@ run_all() {
 				sudo xbps-install -R "$PKGDEST" -S "$pkgname"
 			fi
 		else
-			local built_pkgver="${pkgname}-${pkgver}_${pkgrel}"
+			local built_pkgver="${BUILT_PKGVER[$pkgname]:-${pkgname}-${pkgver}_${pkgrel}}"
 			local inst_pkgver
 			inst_pkgver="$(xbps-query -p pkgver "$pkgname" 2>/dev/null)"
 
