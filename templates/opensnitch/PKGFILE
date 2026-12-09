@@ -85,16 +85,29 @@ build() {
 		-ldflags "-linkmode external" -o opensnitchd . || return 1
 	cd .. || return 1
 
-	# módulos eBPF com os headers do kernel do Void (/usr/src/kernel-headers-*)
-	local _kdir
-	_kdir="$(ls -d /usr/src/kernel-headers-* 2>/dev/null | sort -V | tail -1)"
-	[ -d "$_kdir" ] || {
-		echo "headers do kernel não encontrados em /usr/src/kernel-headers-*"
+	# módulos eBPF com os headers da série do kernel padrão do Void (a do
+	# pacote linux-headers), e não os mais novos instalados: assim o
+	# resultado não depende da máquina que gera o pacote
+	local _serie _kdir
+	_serie="$(xbps-query -p pkgver linux-headers 2>/dev/null |
+		sed -E 's/^linux-headers-([0-9]+\.[0-9]+).*/\1/')"
+	[ -n "$_serie" ] || {
+		echo "pacote linux-headers não instalado"
 		return 1
 	}
+	# o ponto depois da série evita pegar a 6.18 quando a série é 6.1
+	_kdir="$(ls -d /usr/src/kernel-headers-"${_serie}".* 2>/dev/null | sort -V | tail -1)"
+	[ -d "$_kdir" ] || {
+		echo "headers do kernel ${_serie} não encontrados em /usr/src/kernel-headers-${_serie}.*"
+		return 1
+	}
+	echo "eBPF: usando os headers de $_kdir"
 	cd ebpf_prog || return 1
+	# -DCC_USING_FENTRY: a partir do kernel 7.x o asm/ftrace.h exige essa
+	# macro (quem define é o Makefile do kernel); sem ela o build para com
+	# "Compiler does not support fentry?"
 	make KERNEL_DIR="$_kdir" KERNEL_HEADERS="$_kdir" \
-		EXTRA_FLAGS="-fms-extensions -Wno-microsoft-anon-tag" || return 1
+		EXTRA_FLAGS="-fms-extensions -Wno-microsoft-anon-tag -DCC_USING_FENTRY" || return 1
 	llvm-strip -g opensnitch*.o || return 1
 	cd .. || return 1
 
