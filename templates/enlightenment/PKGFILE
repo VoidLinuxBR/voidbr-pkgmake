@@ -14,7 +14,7 @@
 
 pkgname=enlightenment
 pkgver=0.28.0
-pkgrel=15
+pkgrel=16
 pkgdesc='Enlightenment desktop shell'
 arch=(x86_64 aarch64)
 url=https://www.enlightenment.org
@@ -97,7 +97,7 @@ makedepends=(
 	pulseaudio-devel
 	pipewire-devel
 )
-backup=(etc/enlightenment/sysactions.conf)
+backup=(/etc/enlightenment/sysactions.conf)
 source=("https://download.enlightenment.org/rel/apps/${pkgname}/${pkgname}-${pkgver}.tar.xz")
 checksum="8ab2d8a76c4009d142561f5136048b969796f4a79df8af6018713d1d163a5c6b"
 

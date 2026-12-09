@@ -4,7 +4,7 @@
 #
 #  pkgmake — makepkg-like tool for Void XBPS
 #  Created: dom 21 dez 2025 11:47:51 -04
-#  Updated: sex 04 dez 2026 12:41:46 -04
+#  Updated: qua 09 dez 2026 16:00:52 -04
 #
 #  Copyright (c) 2019-2026, Vilmar Catafesta <vcatafesta@gmail.com>
 #  Assembled By Vilmar Catafesta for the ChiliLinux project.
@@ -45,7 +45,7 @@ set -o pipefail
 
 #system
 declare APP="${0##*/}"
-declare _VERSION_="1.13.0-20261204"
+declare _VERSION_="1.13.1-20261209"
 declare APPDESC="$APP - Wraper for xbps-create"
 declare distro="$(uname -n)"
 declare DEPENDENCIES=(tput)
@@ -3226,7 +3226,15 @@ sign_only() {
 resolve_conffiles() {
 	conf_files_arg=""
 	if [[ -n "${backup[*]}" ]]; then
-		conf_files_arg="$(printf '%s ' "${backup[@]}")"
+		# o xbps compara o conf_files com os arquivos do pacote, que sempre
+		# começam com "/": no estilo do Arch (backup=(etc/x.conf)) o caminho
+		# nunca bate e o upgrade sobrescreve o arquivo editado pelo usuário
+		local f
+		for f in "${backup[@]}"; do
+			[[ -n "$f" ]] || continue
+			[[ "$f" == /* ]] || f="/$f"
+			conf_files_arg+="$f "
+		done
 		conf_files_arg="${conf_files_arg% }"
 	fi
 

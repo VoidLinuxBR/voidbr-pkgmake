@@ -2,7 +2,7 @@
 
 pkgname=hyprlock
 pkgver=0.9.5
-pkgrel=4
+pkgrel=5
 pkgdesc='hyprland’s GPU-accelerated screen locking utility'
 arch=(x86_64 aarch64)
 url="https://github.com/hyprwm/$pkgname"
@@ -48,7 +48,7 @@ makedepends=(
 	wayland-devel
 	wayland-protocols
 )
-backup=("etc/pam.d/$pkgname")
+backup=("/etc/pam.d/$pkgname")
 _archive="$pkgname-$pkgver"
 source=("$url/archive/v$pkgver/$_archive.tar.gz")
 sha256sums=('cbc49fc5553c550131e1a15089847501de42579944814229bfa9f8ea18519f89')

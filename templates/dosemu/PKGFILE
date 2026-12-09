@@ -3,7 +3,7 @@
 
 pkgname=dosemu
 pkgver=1.4.0.8+753+g18f6f5cd
-pkgrel=4
+pkgrel=5
 epoch=1
 pkgdesc='DOS emulator'
 url='http://www.dosemu.org/'
@@ -14,9 +14,9 @@ depends=('gpm' 'slang' 'sdl12-compat' 'libXxf86vm' 'libsndfile' 'alsa-lib')
 makedepends=('git' 'mkfontscale' 'bdftopcf' 'gendesk' 'ImageMagick'
 	'gpm-devel' 'slang-devel' 'sdl12-compat-devel' 'libXxf86vm-devel' 'libsndfile-devel' 'alsa-lib-devel')
 options=('!lto')
-backup=('etc/dosemu/dosemu.conf'
-	'etc/dosemu/dosemu.users'
-	'etc/dosemu/global.conf')
+backup=('/etc/dosemu/dosemu.conf'
+	'/etc/dosemu/dosemu.users'
+	'/etc/dosemu/global.conf')
 source=(${pkgname}::git://git.code.sf.net/p/dosemu/code#commit=18f6f5cdf1beceae8c7532718bfaf423e4a44f6a
 	https://downloads.sourceforge.net/sourceforge/dosemu/dosemu-freedos-1.0-bin.tgz
 	'0001-gcc-15.patch')
