@@ -1,0 +1,10 @@
+#!/bin/sh
+# OpenSnitch - serviço runit do VoidBR
+# equivalente ao opensnitchd.service do upstream
+exec 2>&1
+
+# o monitor eBPF de processos usa os tracepoints pelo tracefs
+mountpoint -q /sys/kernel/tracing || mount -t tracefs tracefs /sys/kernel/tracing 2>/dev/null
+
+mkdir -p /etc/opensnitchd/rules
+exec /usr/bin/opensnitchd -rules-path /etc/opensnitchd/rules

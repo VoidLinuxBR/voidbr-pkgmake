@@ -1,0 +1,212 @@
+# Maintainer: Vilmar Catafesta <vcatafesta@gmail.com>
+#
+# OpenSnitch para o VoidBR: firewall de aplicação (estilo Little Snitch).
+# O Void oficial não tem esse pacote (nunca foi aceito no void-packages).
+#
+# Dois pacotes, igual ao Debian:
+#   opensnitch     daemon (opensnitchd) + módulos eBPF + serviço runit
+#   opensnitch-ui  interface gráfica em PyQt6 (opensnitch-ui)
+#
+# Diferenças do upstream:
+#   - serviço runit no lugar do opensnitchd.service (o upstream só traz
+#     systemd, OpenRC e dinit)
+#   - o ui.pb.go é gerado no build com protoc-gen-go v1.26.0 e
+#     protoc-gen-go-grpc v1.1.0 (mesmas versões do go.mod), que o Void não
+#     empacota; os ui_pb2*.py já vêm prontos no código-fonte
+#   - módulos eBPF compilados com os headers do kernel do Void (linux-headers)
+
+pkgbase=opensnitch
+pkgname=(opensnitch opensnitch-ui)
+pkgver=1.8.0
+pkgrel=1
+pkgdesc="Firewall de aplicação para GNU/Linux (estilo Little Snitch)"
+arch=('x86_64')
+url="https://github.com/evilsocket/opensnitch"
+license=('GPL-3.0-or-later')
+makedepends=(
+	git
+	go
+	protobuf
+	protobuf-devel
+	pkg-config
+	libnetfilter_queue-devel
+	libnfnetlink-devel
+	clang
+	llvm
+	elfutils-devel
+	linux-headers
+	qt6-tools
+	python3-build
+	python3-installer
+	python3-setuptools
+	python3-wheel
+)
+source=("opensnitch::git+${url}.git#tag=v${pkgver}"
+	'opensnitchd.run')
+sha256sums=('SKIP'
+	'SKIP')
+
+# versões dos geradores de protobuf para Go (as mesmas do daemon/go.mod)
+_protoc_gen_go_ver=v1.26.0
+_protoc_gen_go_grpc_ver=v1.1.0
+
+prepare() {
+	cd "$srcdir/opensnitch" || return 1
+
+	# geradores de protobuf para Go (não existem no Void): instala num GOPATH
+	# dentro do srcdir, sem tocar no sistema
+	export GOPATH="$srcdir/gopath"
+	export GOFLAGS="-modcacherw"
+	go install "google.golang.org/protobuf/cmd/protoc-gen-go@${_protoc_gen_go_ver}" || return 1
+	go install "google.golang.org/grpc/cmd/protoc-gen-go-grpc@${_protoc_gen_go_grpc_ver}" || return 1
+
+	# daemon/ui/protocol/ui.pb.go e ui_grpc.pb.go
+	mkdir -p daemon/ui/protocol
+	PATH="$GOPATH/bin:$PATH" protoc -I proto proto/ui.proto \
+		--go_out=daemon/ui/protocol --go-grpc_out=daemon/ui/protocol \
+		--go_opt=paths=source_relative --go-grpc_opt=paths=source_relative || return 1
+
+	cd daemon || return 1
+	go mod download || return 1
+}
+
+build() {
+	cd "$srcdir/opensnitch" || return 1
+	export GOPATH="$srcdir/gopath"
+	export GOFLAGS="-modcacherw"
+	export CGO_CPPFLAGS="${CPPFLAGS}"
+	export CGO_CFLAGS="${CFLAGS}"
+	export CGO_CXXFLAGS="${CXXFLAGS}"
+	export CGO_LDFLAGS="${LDFLAGS}"
+
+	# daemon
+	cd daemon || return 1
+	go build -v -trimpath -buildmode=pie -mod=readonly \
+		-ldflags "-linkmode external" -o opensnitchd . || return 1
+	cd .. || return 1
+
+	# módulos eBPF com os headers do kernel do Void (/usr/src/kernel-headers-*)
+	local _kdir
+	_kdir="$(ls -d /usr/src/kernel-headers-* 2>/dev/null | sort -V | tail -1)"
+	[ -d "$_kdir" ] || {
+		echo "headers do kernel não encontrados em /usr/src/kernel-headers-*"
+		return 1
+	}
+	cd ebpf_prog || return 1
+	make KERNEL_DIR="$_kdir" KERNEL_HEADERS="$_kdir" \
+		EXTRA_FLAGS="-fms-extensions -Wno-microsoft-anon-tag" || return 1
+	llvm-strip -g opensnitch*.o || return 1
+	cd .. || return 1
+
+	# traduções da interface (.ts -> .qm); sem o make do i18n, que tenta
+	# regerar os .ts com pylupdate6 (o Void não tem)
+	cd ui/i18n || return 1
+	LRELEASE=/usr/lib/qt6/bin/lrelease ./generate_i18n.sh || return 1
+	local _lang
+	for _lang in locales/*; do
+		_lang="${_lang#locales/}"
+		install -Dm644 "locales/$_lang/opensnitch-$_lang.qm" \
+			"../opensnitch/i18n/$_lang/opensnitch-$_lang.qm" || return 1
+	done
+	cd .. || return 1
+
+	# o ui_pb2_grpc.py precisa do import relativo dentro do pacote
+	sed -i 's/^import ui_pb2/from . import ui_pb2/' opensnitch/proto/ui_pb2_grpc.py
+	python3 -m build --wheel --no-isolation || return 1
+}
+
+package_opensnitch() {
+	pkgdesc="Firewall de aplicação para GNU/Linux - daemon (opensnitchd)"
+	depends=(libnetfilter_queue libnfnetlink)
+	optdepends=('opensnitch-ui: interface gráfica para responder aos pedidos de conexão'
+		'logrotate: rotação do /var/log/opensnitchd.log')
+	# caminho absoluto: o xbps compara o conf_files com os arquivos do pacote (/etc/...)
+	backup=(/etc/opensnitchd/default-config.json
+		/etc/opensnitchd/system-fw.json
+		/etc/opensnitchd/network_aliases.json)
+
+	cd "$srcdir/opensnitch" || return 1
+
+	install -Dm755 daemon/opensnitchd "$pkgdir/usr/bin/opensnitchd"
+
+	# configuração e regras padrão
+	install -Dm644 daemon/data/default-config.json "$pkgdir/etc/opensnitchd/default-config.json"
+	install -Dm644 daemon/data/system-fw.json "$pkgdir/etc/opensnitchd/system-fw.json"
+	install -Dm644 daemon/data/network_aliases.json "$pkgdir/etc/opensnitchd/network_aliases.json"
+	install -dm755 "$pkgdir/etc/opensnitchd/rules" "$pkgdir/etc/opensnitchd/tasks"
+	install -Dm600 daemon/data/rules/*.json -t "$pkgdir/etc/opensnitchd/rules/"
+	install -Dm600 daemon/data/tasks/tasks.json "$pkgdir/etc/opensnitchd/tasks/tasks.json"
+
+	# módulos eBPF (o daemon procura em /usr/lib/opensnitchd/ebpf)
+	install -Dm644 ebpf_prog/opensnitch*.o -t "$pkgdir/usr/lib/opensnitchd/ebpf/"
+
+	# logrotate
+	install -Dm644 utils/packaging/daemon/deb/debian/opensnitch.logrotate \
+		"$pkgdir/etc/logrotate.d/opensnitch"
+
+	# serviço runit (no lugar do opensnitchd.service)
+	install -Dm755 "$srcdir/opensnitchd.run" "$pkgdir/etc/sv/opensnitchd/run"
+	ln -sf /run/runit/supervise.opensnitchd "$pkgdir/etc/sv/opensnitchd/supervise"
+
+	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/opensnitch/LICENSE"
+}
+
+package_opensnitch-ui() {
+	pkgdesc="Firewall de aplicação para GNU/Linux - interface gráfica (opensnitch-ui)"
+	depends=("opensnitch>=${pkgver}"
+		python3
+		python3-pyqt6
+		python3-pyqt6-gui
+		python3-pyqt6-widgets
+		python3-pyqt6-network
+		python3-pyqt6-sql
+		qt6-svg
+		python3-grpcio
+		python3-protobuf
+		python3-slugify
+		python3-inotify
+		python3-notify2
+		python3-packaging
+		python3-requests)
+
+	cd "$srcdir/opensnitch/ui" || return 1
+	python3 -m installer --destdir="$pkgdir" dist/*.whl
+
+	# o setup.py instala os testes dentro do site-packages: não fazem parte do app
+	rm -rf "$pkgdir"/usr/lib/python3*/site-packages/tests
+	# arquivo do KDE 5 (kservices5) sem uso no VoidBR
+	rm -rf "$pkgdir/usr/share/kservices5"
+
+	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/opensnitch-ui/LICENSE"
+}
+
+# -------------------------------------------------
+# daemon: aviso de como habilitar e reinício no upgrade
+# -------------------------------------------------
+post_install_opensnitch() {
+	touch /var/log/opensnitchd.log
+	chmod 600 /var/log/opensnitchd.log
+	log "Para ativar o firewall de aplicação:"
+	log "  sudo ln -s /etc/sv/opensnitchd /var/service/"
+	log "Depois abra a interface: opensnitch-ui (pacote opensnitch-ui)"
+}
+
+post_upgrade_opensnitch() {
+	if [ -e /var/service/opensnitchd ]; then
+		sv restart opensnitchd || true
+	fi
+}
+
+pre_remove_opensnitch() {
+	# no upgrade o xbps também roda o REMOVE do pacote antigo: mantém o serviço
+	[ "$UPDATE" = "yes" ] && return 0
+	if [ -e /var/service/opensnitchd ]; then
+		sv down opensnitchd || true
+		rm -f /var/service/opensnitchd
+	fi
+}
+
+post_install_opensnitch-ui() {
+	log "Abra com: opensnitch-ui"
+	log "No Hyprland, para subir junto com a sessão: exec-once = opensnitch-ui"
+}
