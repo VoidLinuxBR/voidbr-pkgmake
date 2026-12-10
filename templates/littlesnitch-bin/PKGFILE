@@ -1,0 +1,75 @@
+# Maintainer: Vilmar Catafesta <vcatafesta@gmail.com>
+#
+# Little Snitch para Linux (Objective Development): monitor e firewall de
+# conexões por aplicativo, com eBPF e interface web (http://localhost:3031).
+#
+# Usa o binário estático (musl) oficial, sem modificação: a licença do
+# daemon só permite redistribuir o binário original e intacto, com o texto
+# da licença junto (https://obdev.at/products/littlesnitch-linux/license.html).
+# O programa eBPF e a interface web são GPL-2.0 e vêm embutidos no binário.
+#
+# Diferenças do upstream:
+#   - serviço runit no lugar do littlesnitch.service / init.d
+#   - aviso de atualização embutido desligado (software_update.toml vazio),
+#     como o fabricante orienta para repositórios de distribuição: as
+#     atualizações vêm pelo xbps
+
+pkgname=littlesnitch-bin
+pkgver=1.1.1
+pkgrel=1
+pkgdesc="Monitor e firewall de conexões de rede por aplicativo (Little Snitch para Linux)"
+arch=('x86_64')
+provides=('littlesnitch')
+conflicts=('littlesnitch')
+url="https://obdev.at/littlesnitch-linux"
+license=('custom:LicenseRef-Obdev-Freeware' 'GPL-2.0-only')
+options=('!strip')
+source=("https://obdev.at/ftp/pub/Products/littlesnitch-linux/littlesnitch-${pkgver}-amd64-linux-musl.tar.gz"
+	'littlesnitch.run'
+	'software_update.toml')
+sha256sums=('6469fe8dea6a61da2cb4ce51d4184670c13db811f7fe01e6492cf05390e5d095'
+	'SKIP'
+	'SKIP')
+
+package() {
+	cd "$srcdir/littlesnitch-${pkgver}" || return 1
+
+	# binário original, sem strip nem qualquer alteração (exigência da licença)
+	install -Dm755 usr/bin/littlesnitch "$pkgdir/usr/bin/littlesnitch"
+
+	# texto da licença e avisos de copyright (exigência da licença)
+	install -Dm644 usr/share/doc/littlesnitch/copyright \
+		"$pkgdir/usr/share/doc/littlesnitch/copyright"
+	install -Dm644 usr/share/doc/littlesnitch/copyright \
+		"$pkgdir/usr/share/licenses/${pkgname}/LICENSE"
+
+	# desliga o aviso de atualização embutido
+	install -Dm644 "$srcdir/software_update.toml" \
+		"$pkgdir/var/lib/littlesnitch/override/config/software_update.toml"
+
+	# serviço runit (no lugar do littlesnitch.service)
+	install -Dm755 "$srcdir/littlesnitch.run" "$pkgdir/etc/sv/littlesnitch/run"
+	ln -sf /run/runit/supervise.littlesnitch "$pkgdir/etc/sv/littlesnitch/supervise"
+}
+
+post_install() {
+	log "Para ativar o Little Snitch:"
+	log "  sudo ln -s /etc/sv/littlesnitch /var/service/"
+	log "Depois abra a interface: littlesnitch (ou http://localhost:3031/)"
+	log "Requer kernel 6.12 ou mais novo, com BTF"
+}
+
+post_upgrade() {
+	if [ -e /var/service/littlesnitch ]; then
+		sv restart littlesnitch || true
+	fi
+}
+
+pre_remove() {
+	# no upgrade o xbps também roda o REMOVE do pacote antigo: mantém o serviço
+	[ "$UPDATE" = "yes" ] && return 0
+	if [ -e /var/service/littlesnitch ]; then
+		sv down littlesnitch || true
+		rm -f /var/service/littlesnitch
+	fi
+}

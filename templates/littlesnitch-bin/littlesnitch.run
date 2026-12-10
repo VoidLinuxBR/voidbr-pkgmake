@@ -1,0 +1,13 @@
+#!/bin/sh
+# Little Snitch para Linux - serviço runit do VoidBR
+# equivalente ao littlesnitch.service do upstream
+exec 2>&1
+
+# o daemon intercepta o tráfego pelo cgroup v2: com CGROUP_MODE=hybrid
+# no /etc/rc.conf ele fica em /sys/fs/cgroup/unified
+_cgroup=/sys/fs/cgroup
+if [ "$(stat -fc %T /sys/fs/cgroup/unified 2>/dev/null)" = "cgroup2fs" ]; then
+	_cgroup=/sys/fs/cgroup/unified
+fi
+
+exec /usr/bin/littlesnitch --daemon --use-cap-sys-admin --cgroup-path "$_cgroup"
