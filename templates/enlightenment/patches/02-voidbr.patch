@@ -168,8 +168,8 @@ diff -ruN a/src/modules/tiling/e_mod_tiling.c b/src/modules/tiling/e_mod_tiling.
  static Eina_Bool
 diff -ruN a/src/modules/voidbr/e_mod_main.c b/src/modules/voidbr/e_mod_main.c
 --- a/src/modules/voidbr/e_mod_main.c	1969-12-31 20:00:00.000000000 -0400
-+++ b/src/modules/voidbr/e_mod_main.c	2026-11-18 10:48:01.533972795 -0400
-@@ -0,0 +1,1568 @@
++++ b/src/modules/voidbr/e_mod_main.c	2026-12-10 23:02:20.000000000 -0400
+@@ -0,0 +1,1578 @@
 +/*
 + * Módulo "voidbr" do Enlightenment (VoidBR Linux)
 + *
@@ -198,8 +198,14 @@ diff -ruN a/src/modules/voidbr/e_mod_main.c b/src/modules/voidbr/e_mod_main.c
 +
 +#define THEME_GROUP(_g) "e/modules/voidbr/" _g
 +
++/* Tradução: domínio gettext próprio, "enlightenment-voidbr" (d_ do e_intl.h
++ * junta PACKAGE + "-voidbr"). Os .mo vêm do voidbr-enlightenment-config
++ * (/usr/share/locale/<idioma>/LC_MESSAGES/enlightenment-voidbr.mo): dá para
++ * corrigir uma tradução sem recompilar o Enlightenment. */
++#define V_(str) d_(str, "-voidbr")
++
 +/* revisão do módulo (grep -a voidbr-mod-rev no module.so instalado) */
-+__attribute__((used)) static const char _voidbr_rev[] = "voidbr-mod-rev-14";
++__attribute__((used)) static const char _voidbr_rev[] = "voidbr-mod-rev-15";
 +
 +/* -------------------------------------------------------------- estado */
 +
@@ -874,11 +880,11 @@ diff -ruN a/src/modules/voidbr/e_mod_main.c b/src/modules/voidbr/e_mod_main.c
 +   if (!_file_read("/proc/uptime", s, sizeof(s))) { buf[0] = 0; return; }
 +   t = atol(s);
 +   if (t >= 86400)
-+     snprintf(buf, len, "ligado há %li d %li h", t / 86400, (t % 86400) / 3600);
++     snprintf(buf, len, V_("ligado há %li d %li h"), t / 86400, (t % 86400) / 3600);
 +   else if (t >= 3600)
-+     snprintf(buf, len, "ligado há %li h %li min", t / 3600, (t % 3600) / 60);
++     snprintf(buf, len, V_("ligado há %li h %li min"), t / 3600, (t % 3600) / 60);
 +   else
-+     snprintf(buf, len, "ligado há %li min", t / 60);
++     snprintf(buf, len, V_("ligado há %li min"), t / 60);
 +}
 +
 +/* ------------------------------------------------- luz noturna e avião */
@@ -963,53 +969,53 @@ diff -ruN a/src/modules/voidbr/e_mod_main.c b/src/modules/voidbr/e_mod_main.c
 +   {
 +      Eina_Bool on = (st.eth_nm >= 0) ? (st.eth_nm == 1) : (st.eth == 1);
 +
-+      if (!on) eina_strlcpy(buf, "Desconectada", sizeof(buf));
++      if (!on) eina_strlcpy(buf, V_("Desconectada"), sizeof(buf));
 +      else if (st.eth_ip[0]) eina_strlcpy(buf, st.eth_ip, sizeof(buf));
-+      else eina_strlcpy(buf, "Conectada", sizeof(buf));
-+      _card_set(s->o_card[CARD_ETH], on, "Cabeada", buf);
++      else eina_strlcpy(buf, V_("Conectada"), sizeof(buf));
++      _card_set(s->o_card[CARD_ETH], on, V_("Cabeada"), buf);
 +   }
 +
 +   /* Wi-Fi */
 +   if (st.wifi < 0)
-+     _card_set(s->o_card[CARD_WIFI], EINA_FALSE, "Wi-Fi", "Sem placa");
++     _card_set(s->o_card[CARD_WIFI], EINA_FALSE, "Wi-Fi", V_("Sem placa"));
 +   else if (st.wifi_radio == 0)
-+     _card_set(s->o_card[CARD_WIFI], EINA_FALSE, "Wi-Fi", "Desligado");
++     _card_set(s->o_card[CARD_WIFI], EINA_FALSE, "Wi-Fi", V_("Desligado"));
 +   else
 +     _card_set(s->o_card[CARD_WIFI], EINA_TRUE, "Wi-Fi",
-+               st.ssid[0] ? st.ssid : (st.wifi ? "Conectado" : "Ligado"));
++               st.ssid[0] ? st.ssid : (st.wifi ? V_("Conectado") : V_("Ligado")));
 +
 +   /* Bluetooth */
 +   if (st.bt < 0)
-+     _card_set(s->o_card[CARD_BT], EINA_FALSE, "Bluetooth", "Sem adaptador");
++     _card_set(s->o_card[CARD_BT], EINA_FALSE, "Bluetooth", V_("Sem adaptador"));
 +   else
-+     _card_set(s->o_card[CARD_BT], st.bt, "Bluetooth", st.bt ? "Ligado" : "Desligado");
++     _card_set(s->o_card[CARD_BT], st.bt, "Bluetooth", st.bt ? V_("Ligado") : V_("Desligado"));
 +
-+   _card_set(s->o_card[CARD_TILING], _module_on("tiling"), "Mosaico",
-+             _module_on("tiling") ? "Ligado" : "Desligado");
-+   _card_set(s->o_card[CARD_DND], !_module_on("notification"), "Não perturbe",
-+             _module_on("notification") ? "Desligado" : "Ligado");
++   _card_set(s->o_card[CARD_TILING], _module_on("tiling"), V_("Mosaico"),
++             _module_on("tiling") ? V_("Ligado") : V_("Desligado"));
++   _card_set(s->o_card[CARD_DND], !_module_on("notification"), V_("Não perturbe"),
++             _module_on("notification") ? V_("Desligado") : V_("Ligado"));
 +   if (st.mic < 0)
-+     _card_set(s->o_card[CARD_MIC], EINA_FALSE, "Microfone", "Sem microfone");
++     _card_set(s->o_card[CARD_MIC], EINA_FALSE, V_("Microfone"), V_("Sem microfone"));
 +   else
-+     _card_set(s->o_card[CARD_MIC], st.mic, "Microfone", st.mic ? "Ligado" : "Mudo");
-+   _card_set(s->o_card[CARD_CAFFEINE], !e_config->screensaver_enable, "Cafeína",
-+             e_config->screensaver_enable ? "Desligado" : "Tela sempre ligada");
-+   _card_set(s->o_card[CARD_NIGHT], st.night, "Luz noturna",
-+             st.night ? "Ligado" : "Desligado");
++     _card_set(s->o_card[CARD_MIC], st.mic, V_("Microfone"), st.mic ? V_("Ligado") : V_("Mudo"));
++   _card_set(s->o_card[CARD_CAFFEINE], !e_config->screensaver_enable, V_("Cafeína"),
++             e_config->screensaver_enable ? V_("Desligado") : V_("Tela sempre ligada"));
++   _card_set(s->o_card[CARD_NIGHT], st.night, V_("Luz noturna"),
++             st.night ? V_("Ligado") : V_("Desligado"));
 +   switch (_airplane_get())
 +     {
 +      case -1:
-+        _card_set(s->o_card[CARD_AIRPLANE], EINA_FALSE, "Modo avião", "Sem rádios");
++        _card_set(s->o_card[CARD_AIRPLANE], EINA_FALSE, V_("Modo avião"), V_("Sem rádios"));
 +        break;
 +      case 1:
-+        _card_set(s->o_card[CARD_AIRPLANE], EINA_TRUE, "Modo avião", "Ligado");
++        _card_set(s->o_card[CARD_AIRPLANE], EINA_TRUE, V_("Modo avião"), V_("Ligado"));
 +        break;
 +      default:
-+        _card_set(s->o_card[CARD_AIRPLANE], EINA_FALSE, "Modo avião", "Desligado");
++        _card_set(s->o_card[CARD_AIRPLANE], EINA_FALSE, V_("Modo avião"), V_("Desligado"));
 +        break;
 +     }
-+   _card_set(s->o_card[CARD_SHOT], EINA_FALSE, "Captura", "Tela ou área");
-+   _card_set(s->o_card[CARD_TWEAKS], EINA_FALSE, "Ajustes", "VoidBR");
++   _card_set(s->o_card[CARD_SHOT], EINA_FALSE, V_("Captura"), V_("Tela ou área"));
++   _card_set(s->o_card[CARD_TWEAKS], EINA_FALSE, V_("Ajustes"), "VoidBR");
 +
 +   /* volume e brilho */
 +   if (s->o_sliders)
@@ -1017,7 +1023,7 @@ diff -ruN a/src/modules/voidbr/e_mod_main.c b/src/modules/voidbr/e_mod_main.c
 +        if (st.vol >= 0)
 +          {
 +             if (!st.vol_busy) elm_slider_value_set(s->o_vol, MIN(st.vol, 100));
-+             snprintf(buf, sizeof(buf), st.mute ? "mudo" : "%i%%", MIN(st.vol, 100));
++             snprintf(buf, sizeof(buf), st.mute ? V_("mudo") : "%i%%", MIN(st.vol, 100));
 +             edje_object_part_text_set(s->o_sliders, "e.text.volume", buf);
 +          }
 +        else
@@ -1036,7 +1042,7 @@ diff -ruN a/src/modules/voidbr/e_mod_main.c b/src/modules/voidbr/e_mod_main.c
 +   if (s->o_footer)
 +     {
 +        if (st.bat < 0) buf[0] = 0;
-+        else snprintf(buf, sizeof(buf), st.charging ? "Bateria %i%% · carregando" : "Bateria %i%%", st.bat);
++        else snprintf(buf, sizeof(buf), st.charging ? V_("Bateria %i%% · carregando") : V_("Bateria %i%%"), st.bat);
 +        edje_object_part_text_set(s->o_footer, "e.text.battery", buf);
 +     }
 +   if (s->o_header)
@@ -1510,7 +1516,7 @@ diff -ruN a/src/modules/voidbr/e_mod_main.c b/src/modules/voidbr/e_mod_main.c
 +static const char *
 +_st_label(const E_Gadcon_Client_Class *cc EINA_UNUSED)
 +{
-+   return "VoidBR: status e central de controle";
++   return V_("VoidBR: status e central de controle");
 +}
 +
 +static Evas_Object *
@@ -1606,7 +1612,7 @@ diff -ruN a/src/modules/voidbr/e_mod_main.c b/src/modules/voidbr/e_mod_main.c
 +static const char *
 +_ti_label(const E_Gadcon_Client_Class *cc EINA_UNUSED)
 +{
-+   return "VoidBR: título da janela";
++   return V_("VoidBR: título da janela");
 +}
 +
 +static Evas_Object *
@@ -1693,6 +1699,10 @@ diff -ruN a/src/modules/voidbr/e_mod_main.c b/src/modules/voidbr/e_mod_main.c
 +e_modapi_init(E_Module *m)
 +{
 +   st.module = m;
++#ifdef HAVE_GETTEXT
++   bindtextdomain(PACKAGE "-voidbr", "/usr/share/locale");
++   bind_textdomain_codeset(PACKAGE "-voidbr", "UTF-8");
++#endif
 +   st.wifi = st.wifi_radio = st.bt = st.vol = st.bat = st.eth = st.eth_nm = st.mic = -1;
 +   _read_sys();
 +   E_LIST_HANDLER_APPEND(st.handlers, ECORE_EXE_EVENT_DATA, _cb_exe_data, NULL);
@@ -1749,13 +1759,21 @@ diff -ruN a/src/modules/voidbr/meson.build b/src/modules/voidbr/meson.build
 +data = [ 'module.desktop' ]
 diff -ruN a/src/modules/voidbr/module.desktop b/src/modules/voidbr/module.desktop
 --- a/src/modules/voidbr/module.desktop	1969-12-31 20:00:00.000000000 -0400
-+++ b/src/modules/voidbr/module.desktop	2026-11-08 23:02:25.063766681 -0400
-@@ -0,0 +1,8 @@
++++ b/src/modules/voidbr/module.desktop	2026-12-10 23:02:20.000000000 -0400
+@@ -0,0 +1,16 @@
 +[Desktop Entry]
 +Type=Link
 +Name=VoidBR
-+Name[pt_BR]=VoidBR
-+Comment=Status bar pill, control center and active window title for VoidBR.
-+Comment[pt_BR]=Pílula de status, central de controle e título da janela ativa do VoidBR.
++Comment=Pílula de status, central de controle e título da janela ativa do VoidBR.
++Comment[en]=Status bar pill, control center and active window title for VoidBR.
++Comment[es]=Píldora de estado, centro de control y título de la ventana activa de VoidBR.
++Comment[fr]=Pastille d'état, centre de contrôle et titre de la fenêtre active de VoidBR.
++Comment[it]=Pillola di stato, centro di controllo e titolo della finestra attiva di VoidBR.
++Comment[de]=Statuspille, Kontrollzentrum und Titel des aktiven Fensters von VoidBR.
++Comment[ru]=Блок состояния, центр управления и заголовок активного окна VoidBR.
++Comment[ja]=VoidBR のステータス表示、コントロールセンター、アクティブウィンドウのタイトル。
++Comment[ko]=VoidBR 상태 표시, 제어 센터, 활성 창 제목.
++Comment[zh_CN]=VoidBR 状态胶囊、控制中心和活动窗口标题。
++Comment[zh_TW]=VoidBR 狀態膠囊、控制中心和作用中視窗標題。
 +Icon=preferences-system
 +X-Enlightenment-ModuleType=utils
