@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Maintainer: Vilmar Catafesta <vcatafesta@gmail.com>
+
+pkgname=vivaldi-bin
+_pkgname=vivaldi
+_channel=stable
+pkgver=8.3.4191.57
+pkgrel=1
+pkgdesc='An advanced browser made with the power user in mind (binary release)'
+arch=(x86_64)
+url=https://vivaldi.com
+license=('custom:vivaldi')
+conflicts=(vivaldi vivaldi-stable)
+depends=(alsa-lib at-spi2-atk at-spi2-core atk cairo dbus-libs eudev-libudev expat glib gtk+3
+	libcups libgbm libX11 libXcomposite libXdamage libXext libXfixes libXrandr libxcb libxkbcommon
+	nspr nss pango liberation-fonts-ttf xdg-utils libcurl curl xz gzip)
+options=('!emptydirs' '!strip')
+source=("https://repo.vivaldi.com/stable/deb/pool/main/${_pkgname}-${_channel}_${pkgver}-1_amd64.deb"
+	"$pkgname.sh")
+sha256sums=('9f046dfe33fae8ee06800b4ea0ffb5d217d57e34ebb320d15ceb7d12fa419cac'
+	'SKIP')
+
+package() {
+	bsdtar -xf data.tar.xz -C "$pkgdir/"
+
+	# arquivos do Debian/Ubuntu sem uso no Void (cron que adiciona repo APT e AppArmor)
+	rm -rf "$pkgdir/etc" \
+		"$pkgdir/opt/$_pkgname/cron" \
+		"$pkgdir/opt/$_pkgname/apparmor.d"
+
+	# suid sandbox
+	chmod 4755 "$pkgdir/opt/$_pkgname/vivaldi-sandbox"
+
+	# launcher (lê ~/.config/vivaldi-flags.conf); o .desktop oficial chama vivaldi-stable
+	rm -f "$pkgdir/usr/bin/vivaldi-stable"
+	install -Dm0755 "$srcdir/$pkgname.sh" "$pkgdir/usr/bin/$_pkgname"
+	ln -sf "$_pkgname" "$pkgdir/usr/bin/vivaldi-stable"
+
+	# ícones
+	for size in 16x16 24x24 32x32 48x48 64x64 128x128 256x256; do
+		install -Dm0644 "$pkgdir/opt/$_pkgname/product_logo_${size/x*/}.png" \
+			"$pkgdir/usr/share/icons/hicolor/$size/apps/$_pkgname.png"
+	done
+
+	# licença
+	install -Dm0644 "$pkgdir/opt/$_pkgname/LICENSE.html" \
+		"$pkgdir/usr/share/licenses/$pkgname/LICENSE.html"
+}
+
+pre_install() {
+	log "Iniciando instalação"
+}
+
+post_install() {
+	log "Finalizando instalação"
+	log "Baixando codecs proprietários (H.264/AAC)..."
+	timeout 180 /opt/vivaldi/update-ffmpeg --system || log "Falha ao baixar os codecs. Rode depois: sudo /opt/vivaldi/update-ffmpeg"
+	log "Flags personalizadas devem ir em: ~/.config/vivaldi-flags.conf"
+	log "O launcher se chama: 'vivaldi'"
+}
+
+pre_upgrade() {
+	log "Iniciando upgrade"
+}
+
+post_upgrade() {
+	log "Finalizando upgrade"
+	log "Atualizando codecs proprietários (H.264/AAC)..."
+	timeout 180 /opt/vivaldi/update-ffmpeg --system || log "Falha ao baixar os codecs. Rode depois: sudo /opt/vivaldi/update-ffmpeg"
+}
+
+pre_remove() {
+	# no upgrade o xbps também roda o REMOVE do pacote antigo: mantém os codecs
+	[ "$UPDATE" = "yes" ] && return 0
+	/opt/vivaldi/update-ffmpeg --undo || true
+}
