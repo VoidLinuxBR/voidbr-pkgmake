@@ -7,7 +7,7 @@
 
 pkgname=cosmic-session
 pkgver=1.10.0
-pkgrel=1
+pkgrel=2
 epoch=1
 pkgdesc='Session manager for the COSMIC desktop environment'
 arch=(x86_64)
@@ -76,8 +76,10 @@ prepare() {
 build() {
 	cd cosmic-session
 	RUSTFLAGS+=" -C link-arg=-fuse-ld=lld"
-	# VoidBR: runit, sem systemd (logind via elogind)
-	cargo build --release --frozen --no-default-features --features logind
+	# VoidBR: runit, sem systemd (logind via elogind). O "autostart" roda os
+	# .desktop de /etc/xdg/autostart e ~/.config/autostart (sem ele nada roda:
+	# xdg-user-dirs, voidbr-session-keyboard...); no Arch ele vem pelo systemd.
+	cargo build --release --frozen --no-default-features --features logind,autostart
 }
 
 package() {
