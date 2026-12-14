@@ -4,7 +4,7 @@
 _pkgname=noctalia
 pkgname=noctalia
 pkgver=5.4.1
-pkgrel=1
+pkgrel=2
 pkgdesc='A sleek, customizable desktop shell crafted for Wayland'
 arch=('x86_64' 'aarch64')
 url='https://github.com/noctalia-dev/noctalia'
@@ -24,7 +24,7 @@ depends=(
 	'libgcc'
 	'libglvnd'
 	'libical'
-	'libjxl'
+	'libjxl>=0.13'
 	'libpipewire'
 	'libqalculate'
 	'librsvg'

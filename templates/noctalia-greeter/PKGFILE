@@ -2,7 +2,7 @@
 
 pkgname=noctalia-greeter
 pkgver=1.6.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Greetd greeter for Noctalia"
 arch=('x86_64')
 url="https://github.com/noctalia-dev/noctalia-greeter"
@@ -25,7 +25,7 @@ depends=(
 	'wlroots0.20'
 	freetype
 	'libinput'
-	'libjxl'
+	'libjxl>=0.13'
 	'libxml2'
 	'tomlplusplus'
 )
