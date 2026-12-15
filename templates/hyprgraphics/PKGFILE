@@ -15,6 +15,7 @@ depends=(
 	glibc
 	hyprutils
 	libjpeg-turbo
+	libheif # libheif.so.1 (imagens AVIF/HEIF)
 	'libjxl>=0.13'
 	libpng
 	librsvg

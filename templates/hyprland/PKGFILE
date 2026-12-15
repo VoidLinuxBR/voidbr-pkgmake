@@ -33,7 +33,7 @@ depends=(
 	libxfixes
 	libxkbcommon
 	libxrender
-	lua
+	lua55 # liblua5.5.so.5.5 (config hyprland.lua)
 	mesa
 	muparser
 	opengl-driver
