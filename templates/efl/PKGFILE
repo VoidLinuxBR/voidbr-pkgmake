@@ -9,7 +9,7 @@
 
 pkgname=efl
 pkgver=1.29.0
-pkgrel=5
+pkgrel=6
 pkgdesc='Enlightenment Foundation Libraries'
 arch=(x86_64 aarch64)
 url=https://www.enlightenment.org
@@ -22,6 +22,10 @@ conflicts=()
 depends=(
 	lua52 # liblua5.2.so.5.2 (scripts Lua do edje); sem ele o enlightenment nem abre
 	'libjxl>=0.13' # libjxl.so.0.13 (imagens JPEG XL); o Void troca o .so a cada versão
+	libunwind      # libunwind.so.8 (eina e todas as libs do EFL); sem ele o enlightenment nem abre
+	libraw         # libraw.so.25 (evas_image_loader.raw, fotos RAW)
+	poppler-cpp    # libpoppler-cpp.so.3 (evas_image_loader.pdf, miniaturas de PDF)
+	libibus        # libibus-1.0.so.5 (módulo ibus do ecore_imf, método de entrada)
 )
 makedepends=(
 	meson
